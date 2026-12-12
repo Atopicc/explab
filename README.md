@@ -1,0 +1,44 @@
+# EXPLAB
+
+Local research prototype for 3D exploration. Run all commands from this directory. The environments on this machine are already installed. For a new machine see [environment](docs/environment.md). See [results and limitations](PROGRESS.md) and [interfaces](docs/interfaces.md).
+
+## CPU quick start
+
+Use a fresh output path each time. Existing results are preserved.
+
+```bash
+source .cpu/bin/activate
+python -m pytest -m 'not gpu and not ros and not sitl'
+python -m examples.run_cloud --world two_rooms --seed 42 --steps 300 --out runs/new-cloud
+python -m examples.run_frontier --world two_rooms --seed 42 --steps 300 --out runs/new-frontier
+python -m examples.benchmark --world two_rooms --seeds 0 1 2 --out runs/new-bench
+python -m examples.custom_agent --out runs/new-custom --steps 20
+python -m examples.export_sdf runs/new-cloud/manifest.json runs/new-room.sdf
+```
+
+World choices are empty, two_rooms and shelves. See examples/custom_agent.py for a scan-only policy. The baseline runners write a manifest, CSV, JSON summary, trajectory and coverage plot. Timeout retains the last observation. The denominator is a discrete reachable free set. The small scenes can saturate quickly.
+
+## Learning and CUDA geometry
+
+```bash
+.rl/bin/python -m examples.toy
+.rl/bin/python -m examples.train_graph --backend cpu --num-envs 8 --steps 20000 --seed 1 --out runs/new-train
+.rl/bin/python -m examples.eval_graph --checkpoint runs/new-train/model.zip --world two_rooms --seeds 100 101 102 --out runs/new-eval
+.gpu/bin/python -m pytest -m gpu -rs
+.gpu/bin/python -m examples.profile_sim --backend gpu --num-envs 1 8 32 128 --warmup 50 --steps 200 --out runs/new-profile
+.rl/bin/python -m examples.train_graph --backend gpu --num-envs 32 --steps 20000 --seed 1 --out runs/new-gpu
+```
+
+PPO uses CPU PyTorch in both configurations. CUDA handles simulation geometry. Training rounds up to complete rollouts of 125 steps per environment. Only load trusted checkpoints. The two training configurations differ in scene distribution and batch size.
+
+## Local deployment checks
+
+```bash
+bash scripts/check_parity.sh release/cloud/new
+bash scripts/check_graph.sh runs/new-train release/graph/new
+.rt/bin/python -I -m explab_runtime.run_graph release/graph/new
+```
+
+Use only locally built or independently reviewed bundles. The checks install the selected wheels into .rt. Checksums detect file changes but do not authenticate a release. Select a fresh directory to rebuild after changing source or weights. To restore a previous bundle reinstall its wheels. No live flight interface is connected.
+
+The recorded run folders and releases are local and gitignored. Run .cpu/bin/python -m examples.results to rebuild runs/results.png from the recorded folders.
