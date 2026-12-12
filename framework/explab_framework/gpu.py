@@ -81,4 +81,8 @@ class Batch:
         if directions is not None: self.d=self.array(directions)
         wp.launch(move,self.n,[self.p,self.v,self.array(cmd),self.array(reset,wp.int32),self.boxes,self.c],device=self.device)
         wp.launch(cast,(self.n,153),[self.mesh.id,self.p,self.d,self.h,self.r],device=self.device)
-        return self.p.numpy(),self.h.numpy().astype(bool),self.r.numpy(),self.c.numpy()
+        import time
+        start=time.perf_counter()
+        result=self.p.numpy(),self.h.numpy().astype(bool),self.r.numpy(),self.c.numpy()
+        self.transfer=time.perf_counter()-start
+        return result

@@ -6,4 +6,4 @@ name="explab-cloud"
 version="0.1.0"
 dependencies=["explab"]
 [tool.setuptools]
-py-modules=["cloud_greedy"]
+py-modules=["cloud_greedy","graph"]

@@ -4,9 +4,9 @@ from importlib.metadata import version
 import numpy as np
 from explab.replay import replay
 
-def validate(root):
+def validate(root,algorithm='cloud'):
     m=json.loads((root/'manifest.json').read_text())
-    if m['schema_version']!=1 or m['algorithm']!='cloud' or m['version']!='0.1.0': raise ValueError('schema')
+    if m['schema_version']!=1 or m['algorithm']!=algorithm or m['version']!='0.1.0': raise ValueError('schema')
     for dep in m['dependencies']:
         if version(dep)!=m['version'] and dep.startswith('explab'): raise ValueError(dep)
     paths={str(f.relative_to(root)) for f in root.rglob('*') if f.is_file() and f!=root/'manifest.json'}
