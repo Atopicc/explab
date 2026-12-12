@@ -8,6 +8,10 @@ Research framework for simulated 3D exploration. Run all commands from this dire
 
 Run the matched CPU planner comparison with `.cpu/bin/python -m examples.frontier_suite --out runs/new-comparison`. See [research setup](integrations/README.md) for TARE, FALCON, FAEP and ARiADNE.
 
+## PX4 and Gazebo exploration
+
+See the [closed-loop SITL guide and results](docs/sitl.md). Run one local simulation with `.cpu/bin/python -m examples.run_sitl --agent Frontier --world two_rooms --steps 50 --out runs/new-flight`. Run the full suite with `scripts/check_exploration_sitl.sh runs/new-sitl-suite`. Use a fresh output directory for each invocation.
+
 ## CPU quick start
 
 Use a fresh output path each time. Existing results are preserved.
@@ -50,7 +54,7 @@ scripts/check_sitl.sh runs/my-sitl runs/framework/rooms.sdf
 .cpu/bin/python -m examples.sitl_replay runs/my-sitl/bag runs/my-sitl/replay
 ```
 
-The SITL script is an unarmed telemetry test. The camera controller experiment uses Gazebo depth and the kinematic motion model. For the recorded builds and experiments see [Framework reproduction](docs/framework.md).
+The check_sitl.sh script is an unarmed telemetry test. The camera controller experiment uses Gazebo depth and the kinematic motion model. For the recorded builds and experiments see [Framework reproduction](docs/framework.md).
 
 ## Earlier Runtime checks
 

@@ -12,7 +12,7 @@ from pathlib import Path
 from probe_ros import process
 
 
-def main(out):
+def prepare(out, scene_path=None):
     out = out.resolve()
     out.mkdir(parents=True)
     (out / "rootfs").mkdir()
@@ -45,11 +45,11 @@ def main(out):
     )
     os.environ["GZ_SIM_SERVER_CONFIG_PATH"] = str(filtered)
     world = Path(os.environ["PX4_GZ_WORLDS"]) / "default.sdf"
-    if len(sys.argv) > 2:
+    if scene_path:
         from xml.etree import ElementTree as ET
 
         tree = ET.parse(world)
-        scene = ET.parse(sys.argv[2])
+        scene = ET.parse(scene_path)
         room = scene.find("./world/model[@name='room']")
         if room is None:
             raise ValueError("missing room geometry")
@@ -59,6 +59,12 @@ def main(out):
         world = out / "shared.sdf"
         tree.write(world)
         os.environ["PX4_GZ_MODEL_POSE"] = "1,2,0.1,0,0,0"
+    return root, build, port, world
+
+
+def main(out):
+    out = out.resolve()
+    root, build, port, world = prepare(out, sys.argv[2] if len(sys.argv) > 2 else None)
     import numpy as np
     import rclpy
     import rosbag2_py as bag

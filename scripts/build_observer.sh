@@ -2,11 +2,12 @@
 set -eo pipefail
 cd "$(dirname "$0")/../.deps"
 mkdir -p observer/msg
-cp PX4-Autopilot/msg/versioned/{VehicleOdometry,VehicleStatus}.msg observer/msg/
+cp PX4-Autopilot/msg/versioned/{VehicleOdometry,VehicleStatus,TrajectorySetpoint}.msg observer/msg/
+cp PX4-Autopilot/msg/OffboardControlMode.msg observer/msg/
 cat > observer/package.xml <<'XML'
 <package format="3">
 <name>px4_msgs</name><version>1.18.0</version>
-<description>EXPLAB read-only simulation telemetry subset</description>
+<description>EXPLAB simulation subset</description>
 <maintainer email="dev@example.org">EXPLAB</maintainer>
 <license>BSD-3-Clause</license>
 <buildtool_depend>ament_cmake</buildtool_depend>
@@ -21,7 +22,7 @@ cmake_minimum_required(VERSION 3.16)
 project(px4_msgs)
 find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
-rosidl_generate_interfaces(px4_msgs "msg/VehicleOdometry.msg" "msg/VehicleStatus.msg")
+rosidl_generate_interfaces(px4_msgs "msg/VehicleOdometry.msg" "msg/VehicleStatus.msg" "msg/TrajectorySetpoint.msg" "msg/OffboardControlMode.msg")
 ament_export_dependencies(rosidl_default_runtime)
 ament_package()
 CMAKE

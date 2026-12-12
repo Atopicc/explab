@@ -41,11 +41,19 @@ def verify(path, agent):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("path", type=Path)
+    parser.add_argument("--checkpoint", type=Path)
     args = parser.parse_args()
     import json
 
-    name = json.loads((args.path / "manifest.json").read_text())["agent"]
-    if name == "Cloud":
+    manifest = json.loads((args.path / "manifest.json").read_text())
+    name = manifest["agent"]
+    if manifest.get("backend") == "PX4 SITL gz_x500_depth":
+        from .run_sitl import controller
+
+        if name == "GraphPPO" and not args.checkpoint:
+            parser.error("use --checkpoint with a trusted model for PPO replay")
+        agent = controller(name, args.checkpoint, manifest["seed"])
+    elif name == "Cloud":
         from algorithms.cloud_greedy import Cloud
 
         agent = Cloud()
