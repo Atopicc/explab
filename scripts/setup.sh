@@ -1,13 +1,21 @@
 #!/bin/bash
 set -eu
-for env in cpu rt gpu; do
+cd "$(dirname "$0")/.."
+mkdir -p runs
+for env in "${@:-cpu}"; do
+ case "$env" in
+  rt) target='./runtime[test]' ;;
+  gpu) target='./framework[gpu,test]' ;;
+  rl) target='./framework[rl,gpu,test]' ;;
+  cpu) target='./framework[test]' ;;
+  *) exit 2 ;;
+ esac
+ "${PYTHON:-python3}" -m venv ".$env"
  p=".$env/bin/python"
- if [[ $env == rt ]]; then
- "$p" -m pip install -e ./shared -e './runtime[test]'
- "$p" -I -c 'import explab_runtime,importlib.util as u;assert all(u.find_spec(x) is None for x in ("torch","explab_framework","gymnasium","stable_baselines3"))'
- else
- "$p" -m pip install -e './shared[test]' -e './framework[test]'
- "$p" -c 'import explab,explab_framework'
+ if [[ "$env" == rl ]]; then
+  "$p" -m pip install --index-url https://download.pytorch.org/whl/cpu "$(grep '^torch==' docs/rl.lock)"
  fi
- "$p" -m pip freeze --exclude-editable > docs/$env.lock
+ "$p" -m pip install -r "docs/$env.lock" -e './shared[test]' -e "$target"
+ "$p" -m pip check
+ "$p" -m pip freeze --exclude-editable > "runs/$env.freeze"
 done

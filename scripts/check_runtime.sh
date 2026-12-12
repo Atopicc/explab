@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 root=${1:-release/cloud/0.1.0}
-if ! test -d "$root"; then .gpu/bin/python -m examples.export_cloud "$root"; fi
+if ! test -d "$root"; then .cpu/bin/python -m examples.export_cloud "$root"; fi
 .rt/bin/python -m pip install --no-deps --force-reinstall "$root"/packages/*.whl
 .rt/bin/python -m pip check
 .rt/bin/python -I -m explab_runtime.run_cloud "$root" > runs/runtime.json
