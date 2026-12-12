@@ -1,6 +1,6 @@
 """Shared static mesh, independent positions, velocities and reset flags."""
 
-import itertools
+import time
 
 import numpy as np
 import warp as wp
@@ -72,16 +72,19 @@ def cast(
 
 class Batch:
     def __init__(self, w, n):
+        if (
+            n < 1
+            or w.mesh.shape[1:] != (2, 3)
+            or not np.isfinite(w.mesh).all()
+            or not (w.mesh[:, 0] < w.mesh[:, 1]).all()
+        ):
+            raise ValueError("expected positive batch and finite solid boxes")
         self.n = n
         self.device = "cuda:0"
-        corners = np.array(list(itertools.product([0, 1], repeat=3)))
-        vertices = np.concatenate([lo + corners * (hi - lo) for lo, hi in w.mesh])
-        faces = []
-        for i in range(3):
-            for side in range(2):
-                ids = np.where(corners[:, i] == side)[0]
-                faces.extend(ids[[0, 1, 2, 1, 3, 2]])
-        idx = np.concatenate([np.array(faces) + 8 * i for i in range(len(w.mesh))])
+        from .sim import triangles
+
+        vertices = triangles(w.mesh).reshape(-1, 3)
+        idx = np.arange(len(vertices))
         self.mesh = wp.Mesh(self.array(vertices), self.array(idx, wp.int32))
         self.boxes = self.array(w.padded.reshape(-1, 3))
         self.p = self.array(np.tile([1, 2, 1.5], (n, 1)))
@@ -95,16 +98,32 @@ class Batch:
         return wp.array(np.asarray(data), dtype=dtype, device=self.device)
 
     def step(self, cmd, reset, directions=None):
+        if (
+            np.shape(cmd) != (self.n, 3)
+            or np.shape(reset) != (self.n,)
+            or not np.isfinite(cmd).all()
+        ):
+            raise ValueError("invalid batched command")
+        if directions is not None and (
+            np.shape(directions) != (self.n, 153, 3)
+            or not np.allclose(np.linalg.norm(directions, axis=2), 1, atol=1e-5)
+        ):
+            raise ValueError("expected unit ray directions")
+        start = time.perf_counter()
+        commands = self.array(cmd)
+        mask = self.array(reset, wp.int32)
         if directions is not None:
             self.d = self.array(directions)
+        wp.synchronize_device(self.device)
+        self.upload = time.perf_counter() - start
         wp.launch(
             move,
             self.n,
             [
                 self.p,
                 self.v,
-                self.array(cmd),
-                self.array(reset, wp.int32),
+                commands,
+                mask,
                 self.boxes,
                 self.c,
             ],
@@ -116,7 +135,7 @@ class Batch:
             [self.mesh.id, self.p, self.d, self.h, self.r],
             device=self.device,
         )
-        import time
+        wp.synchronize_device(self.device)
 
         start = time.perf_counter()
         result = (

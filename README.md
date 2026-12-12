@@ -1,6 +1,8 @@
 # EXPLAB
 
-Local research prototype for 3D exploration. Run all commands from this directory. The environments on this machine are already installed. For a new machine see [environment](docs/environment.md). See [results and limitations](PROGRESS.md) and [interfaces](docs/interfaces.md).
+Research framework for simulated 3D exploration. Run all commands from this directory. The environments on this machine are already installed. For a new machine see [environment](docs/environment.md). See [results and limitations](PROGRESS.md) and [interfaces](docs/interfaces.md).
+
+[Framework verification report](docs/framework.md) · [Experiment chart](runs/framework/overview.png) · [Research integrations](integrations/README.md)
 
 ## CPU quick start
 
@@ -31,7 +33,22 @@ World choices are empty, two_rooms and shelves. See examples/custom_agent.py for
 
 PPO uses CPU PyTorch in both configurations. CUDA handles simulation geometry. Training rounds up to complete rollouts of 125 steps per environment. Only load trusted checkpoints. The two training configurations differ in scene distribution and batch size.
 
-## Local deployment checks
+## Framework checks
+
+The commands below use the existing local environments. Each writes to a fresh output directory.
+
+```bash
+scripts/check_cpu.sh
+scripts/check_gpu.sh
+.rl/bin/python -m pytest -m rl -q
+.cpu/bin/python -m pytest -m ros -q
+scripts/check_sitl.sh runs/my-sitl runs/framework/rooms.sdf
+.cpu/bin/python -m examples.sitl_replay runs/my-sitl/bag runs/my-sitl/replay
+```
+
+The SITL script is an unarmed telemetry test. The camera controller experiment uses Gazebo depth and the kinematic motion model. For the recorded builds and experiments see [Framework reproduction](docs/framework.md).
+
+## Earlier Runtime checks
 
 ```bash
 bash scripts/check_parity.sh release/cloud/new
@@ -39,6 +56,6 @@ bash scripts/check_graph.sh runs/new-train release/graph/new
 .rt/bin/python -I -m explab_runtime.run_graph release/graph/new
 ```
 
-Use only locally built or independently reviewed bundles. The checks install the selected wheels into .rt. Checksums detect file changes but do not authenticate a release. Select a fresh directory to rebuild after changing source or weights. To restore a previous bundle reinstall its wheels. No live flight interface is connected.
+These checks are separate from Framework verification. Use only locally built or independently reviewed bundles. The checks install the selected wheels into .rt. Checksums detect file changes but do not authenticate a release. Select a fresh directory to rebuild after changing source or weights. To restore a previous bundle reinstall its wheels. No live flight interface is connected.
 
 The recorded run folders and releases are local and gitignored. Run .cpu/bin/python -m examples.results to rebuild runs/results.png from the recorded folders.

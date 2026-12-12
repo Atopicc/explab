@@ -25,7 +25,8 @@ def profile(backend, n, warmup, steps):
         from explab_framework.gpu import Batch
 
         batch = Batch(world, n)
-    sim = graph = evaluator = copy = 0.0
+    sim = graph = evaluator = copy = upload = 0.0
+    peak = 0
     for t in range(-warmup, steps):
         cmd = np.tile([0.35, 0.02, 0], (n, 1))
         reset = (np.arange(n) + t) % 30 == 0
@@ -37,6 +38,9 @@ def profile(backend, n, warmup, steps):
             wp.synchronize()
             if t >= 0:
                 copy += batch.transfer
+                upload += batch.upload
+                device = wp.get_device(batch.device)
+                peak = max(peak, device.total_memory - device.free_memory)
         else:
             for i in range(n):
                 if reset[i]:
@@ -87,7 +91,14 @@ def profile(backend, n, warmup, steps):
         "simulation_s": sim,
         "graph_s": graph,
         "evaluator_s": evaluator,
-        "readback_and_sync_s": copy,
+        "readback_s": copy,
+        "upload_s": upload,
+        "sampled_device_used_peak_bytes": peak if gpu else None,
+        "memory_scope": "entire device sampled once per step" if gpu else None,
+        "rays_per_step": 153,
+        "world": "two_rooms",
+        "seed": 42,
+        "warmup": warmup,
         "warp_pool_high_bytes": wp.get_mempool_used_mem_high("cuda:0") if gpu else None,
     }
 

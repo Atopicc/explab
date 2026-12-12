@@ -13,12 +13,60 @@ def intervals(boxes, o, d):
     return near.max(-1), far.min(-1)
 
 
+def triangles(boxes):
+    """Triangulate the six faces of each solid, in world coordinates."""
+    import itertools
+
+    corners = np.array(list(itertools.product([0, 1], repeat=3)))
+    faces = []
+    for i in range(3):
+        for side in range(2):
+            ids = np.where(corners[:, i] == side)[0]
+            faces.extend(ids[[0, 1, 2, 1, 3, 2]])
+    return np.concatenate(
+        [lo + corners[faces] * (hi - lo) for lo, hi in boxes]
+    ).reshape(-1, 3, 3)
+
+
+def triangle_distances(mesh, o, d):
+    # Two-sided Möller–Trumbore, chunk both axes to bound scratch memory.
+    result = np.full(len(o), np.inf)
+    for i in range(0, len(o), 256):
+        dirs = d[i : i + 256, None]
+        best = result[i : i + 256]
+        for j in range(0, len(mesh), 512):
+            a, b, c = mesh[j : j + 512].transpose(1, 0, 2)
+            e1, e2 = b - a, c - a
+            h = np.cross(dirs, e2)
+            det = (e1 * h).sum(-1)
+            inv = np.divide(1.0, det, where=np.abs(det) > 1e-12, out=np.zeros_like(det))
+            rel = o[i : i + 256, None] - a
+            u = inv * (rel * h).sum(-1)
+            q = np.cross(rel, e1)
+            v = inv * (dirs * q).sum(-1)
+            t = inv * (e2 * q).sum(-1)
+            keep = (u >= -1e-10) & (v >= -1e-10) & (u + v <= 1 + 1e-10) & (t > 1e-6)
+            np.minimum(best, np.where(keep, t, np.inf).min(1), out=best)
+    return result
+
+
 def raycast(mesh, origins, directions, max_range):
+    mesh = np.asarray(mesh, float)
     d = np.asarray(directions, float)
+    o = np.broadcast_to(np.asarray(origins, float), d.shape)
+    if d.ndim != 2 or d.shape[1] != 3 or not np.isfinite(max_range) or max_range <= 0:
+        raise ValueError("invalid rays or maximum range")
     n = np.linalg.norm(d, axis=1)
-    valid = np.isfinite(origins).all(-1) & np.isfinite(n) & (n > 1e-9)
-    a, b = intervals(mesh, origins, d / np.where(valid, n, 1)[:, None])
-    t = np.where((a <= b) & (a > 1e-6), a, np.inf).min(1)
+    valid = np.isfinite(o).all(-1) & np.isfinite(n) & (n > 1e-9)
+    o = np.where(valid[:, None], o, 0)
+    d = np.where(valid[:, None], d, 0) / np.where(valid, n, 1)[:, None]
+    if mesh.shape[1:] == (3, 3):
+        t = triangle_distances(mesh, o, d)
+    elif mesh.shape[1:] == (2, 3) and len(mesh):
+        a, b = intervals(mesh, o, d)
+        t = np.where((a <= b) & (a > 1e-6), a, np.inf).min(1)
+    else:
+        raise ValueError("expected boxes or triangles")
     hit = valid & (t <= max_range)
     return np.where(hit, t, max_range).astype("f"), hit, valid
 
@@ -99,16 +147,46 @@ class Sim:
         self.v = np.zeros(3)
         self.yaw = self.tick = self.distance = 0
         self.collision = False
-        self.rng = np.random.default_rng(w.seed)
+        self.noise_rng, self.dropout_rng = map(
+            np.random.default_rng, np.random.SeedSequence(w.seed).spawn(2)
+        )
 
-    def scan(self, limit=3.0, dropout=0.0, noise=0.0, mode="camera"):
+    def scan(
+        self,
+        limit=3.0,
+        dropout=0.0,
+        noise=0.0,
+        mode="camera",
+        rotation=None,
+        offset=None,
+    ):
+        if not 0 <= dropout <= 1 or not np.isfinite(noise) or noise < 0:
+            raise ValueError("noise or dropout")
         d = beams(self.yaw, mode)
-        o = np.broadcast_to(self.p.astype("f"), d.shape)
+        origin = self.p
+        if rotation is not None or offset is not None:
+            R = np.eye(3) if rotation is None else np.asarray(rotation, float)
+            x = np.zeros(3) if offset is None else np.asarray(offset, float)
+            if (
+                R.shape != (3, 3)
+                or not np.allclose(R.T @ R, np.eye(3))
+                or not np.isclose(np.linalg.det(R), 1)
+            ):
+                raise ValueError("invalid sensor rotation")
+            if x.shape != (3,) or not np.isfinite(x).all():
+                raise ValueError("invalid sensor offset")
+            c, s = np.cos(self.yaw), np.sin(self.yaw)
+            body = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+            origin = self.p + body @ x
+            if self.w.blocked(self.p, origin):
+                raise ValueError("offset outside clear volume")
+            d = (beams(0, mode) @ R.T @ body.T).astype("f")
+        o = np.broadcast_to(origin.astype("f"), d.shape)
         r, h, v = raycast(self.w.mesh, o, d, limit)
         if dropout:
-            v &= self.rng.random(len(v)) >= dropout
+            v &= self.dropout_rng.random(len(v)) >= dropout
         if noise:
-            r[h] = np.clip(r[h] + self.rng.normal(0, noise, h.sum()), 0, limit)
+            r[h] = np.clip(r[h] + self.noise_rng.normal(0, noise, h.sum()), 0, limit)
         return RangeScan(o, d, r, h & v, v, self.tick * 200000000, limit)
 
     def observe(self, **kwargs):

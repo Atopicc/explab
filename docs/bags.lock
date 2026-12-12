@@ -1,0 +1,5 @@
+apsw==3.54.1.0
+backports.zstd==1.8.1
+lz4==4.4.5
+rosbags==0.11.11
+ruamel.yaml==0.19.1

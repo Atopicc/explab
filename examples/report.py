@@ -1,6 +1,7 @@
 import argparse
 import csv
 import json
+import platform
 import subprocess
 import time
 from pathlib import Path
@@ -17,7 +18,9 @@ def save_csv(path, rows):
         writer.writerows(rows)
 
 
-def episode(agent, name, world, seed, steps, out):
+def episode(agent, name, world, seed, steps, out, sensor=None):
+    if steps < 1:
+        raise ValueError("positive steps required")
     out = Path(out)
     out.mkdir(parents=True)
     w = World(world, seed)
@@ -33,6 +36,40 @@ def episode(agent, name, world, seed, steps, out):
 
     manifest = {
         "agent": name,
+        "backend": "numpy"
+        if sensor is None
+        else "Gazebo rendered depth with kinematic pose",
+        "version": md.version("explab-framework"),
+        "split": "holdout" if hasattr(agent, "model") else "benchmark",
+        "position_source": "simulated perfect pose",
+        "privileged_actor_inputs": False,
+        "evaluation_truth": True,
+        "target_voxels": len(e.target),
+        "metric": "reachable_free_coverage",
+        "hardware": {
+            "architecture": platform.machine(),
+            "os": platform.platform(),
+            "cpu": next(
+                (
+                    x.split(":", 1)[1].strip()
+                    for x in Path("/proc/cpuinfo").read_text().splitlines()
+                    if x.startswith("model name")
+                ),
+                "unknown",
+            ),
+        },
+        "sensor": {
+            "mode": "pinhole",
+            "u": [-1.3, 1.3],
+            "v": [-0.9, 0.9],
+            "noise": 0,
+            "dropout": 0,
+            "frame": "enu",
+        },
+        "motion": "bounded translational acceleration and yaw",
+        "macro_ticks": getattr(agent, "macro", 1),
+        "energy_j": None,
+        "energy_note": "no power model",
         "world": world,
         "seed": seed,
         "steps": steps,
@@ -50,13 +87,28 @@ def episode(agent, name, world, seed, steps, out):
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
     rows, positions = [], []
+    frames = {
+        k: []
+        for k in (
+            "position",
+            "quat",
+            "velocity",
+            "origins",
+            "directions",
+            "ranges",
+            "hit",
+            "valid",
+            "stamps",
+            "actions",
+        )
+    }
     clock = time.perf_counter
     start = clock()
     prev = 0
     action = 0
     while True:
         a = clock()
-        obs = s.observe()
+        obs = s.observe() if sensor is None else sensor(s)
         b = clock()
         f = e.update(obs.scan)
         c = clock()
@@ -64,6 +116,24 @@ def episode(agent, name, world, seed, steps, out):
         if not reason:
             cmd = agent(obs)
         d = clock()
+        if not reason:
+            scan = obs.scan
+            for k, value in zip(
+                frames,
+                [
+                    s.p.copy(),
+                    obs.state.pose.quat_xyzw,
+                    s.v.copy(),
+                    scan.origins,
+                    scan.directions,
+                    scan.ranges_m,
+                    scan.hit,
+                    scan.valid,
+                    scan.stamp_ns,
+                    np.r_[cmd.linear_enu_mps, cmd.yaw_rate_radps],
+                ],
+            ):
+                frames[k].append(value)
         positions.append(s.p.copy())
         rows.append(
             {
@@ -88,13 +158,28 @@ def episode(agent, name, world, seed, steps, out):
         action = clock() - d
     save_csv(out / "steps.csv", rows)
     np.savez(out / "trajectory.npz", position_m=positions)
+    np.savez_compressed(out / "observations.npz", **frames)
     result = dict(
+        collisions=int(s.collision),
+        target_voxels=len(e.target),
         agent=name,
         world=world,
         seed=seed,
         initial=rows[0]["reachable_free_coverage"],
         **rows[-1],
     )
+    for key in ("sensing", "evaluator", "agent_s", "previous_action"):
+        selection = (
+            rows[:-1]
+            if key == "agent_s"
+            else rows[1:]
+            if key == "previous_action"
+            else rows
+        )
+        for q in (50, 95):
+            result[f"{key.removesuffix('_s')}_p{q}_ms"] = float(
+                np.percentile([r[key] for r in selection], q) * 1000
+            )
     (out / "summary.json").write_text(json.dumps(result, indent=2))
     import matplotlib.pyplot as plt
 

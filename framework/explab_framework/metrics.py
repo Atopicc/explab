@@ -50,8 +50,14 @@ class Evaluator:
         self.seen = set()
 
     def update(self, s):
-        truth = raycast(self.w.mesh, s.origins, s.directions, s.max_range)[0]
-        v = s.valid & np.isfinite(s.ranges_m)
+        truth, _, valid = raycast(self.w.mesh, s.origins, s.directions, s.max_range)
+        v = (
+            s.valid
+            & valid
+            & np.isfinite(s.ranges_m)
+            & (s.ranges_m >= 0)
+            & np.isclose(np.linalg.norm(s.directions, axis=1), 1, atol=1e-5)
+        )
         cells = traverse(
             s.origins[v], s.directions[v], np.minimum(truth, s.ranges_m)[v]
         )

@@ -12,6 +12,8 @@ from algorithms.graph import trace
 
 
 def export(run, root):
+    if json.loads((run / "schema.json").read_text())["schema"] != 1:
+        raise ValueError("Runtime export requires unmasked schema 1")
     policy = PPO.load(run / "model.zip", device="cpu").policy
 
     def infer(x):

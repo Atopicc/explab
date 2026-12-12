@@ -26,3 +26,10 @@ def test_frames():
     q = np.array([0, 0, 1, 1]) / np.sqrt(2)
     np.testing.assert_allclose(convert_attitude(q), [0, 0, 0, 1], atol=1e-8)
     np.testing.assert_allclose(convert_attitude(convert_attitude(q)), q, atol=1e-8)
+
+
+def test_pcd_matches_boxes():
+    from examples.paper_scene import surface
+
+    xyz = surface(np.array([[[0, 0, 0], [1, 1, 1]]]), 0.5)
+    assert len(xyz) == 26 and np.all(((xyz == 0) | (xyz == 1)).any(axis=1))

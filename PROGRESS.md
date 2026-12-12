@@ -1,5 +1,13 @@
 # EXPLAB verification record
 
+## Current Framework status
+
+See the [Framework verification report](docs/framework.md) for CPU and CUDA benchmarks, PPO, Gazebo, disarmed PX4 telemetry and the FUEL and EPIC runs. All 22 tests passed across the prepared environments. Runtime and real flight are outside this update.
+
+## Historical record before the Framework update
+
+The following entries describe the earlier checkout. The new report supersedes its Framework blockers and results.
+
 Core source revision 8d621a2. Commands below ran from the checkout root. The outputs are local under runs and release. Initial GPU visibility required host execution. The system Python venv attempt failed with exit 1. The bundled interpreter worked. PyPI name resolution initially failed inside the sandbox. Host downloads completed.
 
 ## P0 — PASS for local CPU and isolated Runtime
