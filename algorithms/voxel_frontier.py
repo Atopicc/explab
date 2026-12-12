@@ -63,12 +63,9 @@ class Frontier:
             options = goals & nx.node_connected_component(g, src)
             if not options:
                 return stop
-            goal = max(
-                sorted(options),
-                key=lambda x: (
-                    np.linalg.norm(np.subtract(x, src)) - 0.6 * abs(x[2] - src[2])
-                ),
-            )
+            goal = self.select(g, src, options, front, lo)
+            if goal is None:
+                return stop
             self.path = nx.astar_path(
                 g,
                 src,
@@ -85,3 +82,44 @@ class Frontier:
                 )
             self.path.pop(0)
         return stop
+
+    def select(self, graph, src, options, front, lo):
+        return max(
+            sorted(options),
+            key=lambda x: (
+                np.linalg.norm(np.subtract(x, src)) - 0.6 * abs(x[2] - src[2])
+            ),
+        )
+
+
+class NearestFrontier(Frontier):
+    """Closest reachable approach cell by six-connected path cost."""
+
+    def __init__(self):
+        super().__init__()
+        self.used = set()
+
+    def select(self, graph, src, options, front, lo):
+        cost = nx.single_source_shortest_path_length(graph, src)
+        candidates = sorted(x for x in options - self.used if cost[x] >= 3)
+        if not candidates:
+            return None
+        goal = self.rank(candidates, cost, front, lo)
+        self.used.add(goal)
+        return goal
+
+    def rank(self, candidates, cost, front, lo):
+        return min(candidates, key=lambda x: (cost[x], x))
+
+
+class UtilityFrontier(NearestFrontier):
+    """Trade estimated frontier gain against six-connected travel distance."""
+
+    def rank(self, candidates, cost, front, lo):
+        from scipy.spatial import cKDTree
+
+        frontier = cKDTree(np.argwhere(front) + lo)
+        gain = frontier.query_ball_point(candidates, r=5, return_length=True)
+        return candidates[
+            int(np.argmax(gain / (4 + np.array([cost[x] for x in candidates]))))
+        ]

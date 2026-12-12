@@ -1,6 +1,10 @@
 # EXPLAB verification record
 
-## Current Framework status
+## Exploration paper integrations
+
+See the [literature review](docs/exploration-papers.md) and [experiment record](integrations/research-results.md) for the newer TARE, FAEP, FALCON and ARiADNE runs and three local classical baselines. The Runtime and Shared trees were unchanged.
+
+## Earlier Framework status
 
 See the [Framework verification report](docs/framework.md) for CPU and CUDA benchmarks, PPO, Gazebo, disarmed PX4 telemetry and the FUEL and EPIC runs. All 22 tests passed across the prepared environments. Runtime and real flight are outside this update.
 

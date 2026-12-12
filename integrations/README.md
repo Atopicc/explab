@@ -1,8 +1,38 @@
 # Research integrations
 
-The two [FUEL](FUEL/README.md) and [EPIC](EPIC/README.md) builds use separate Catkin overlays. Run them separately. Both depend on the pinned Noetic environment and an Empy 3.3.4 override. Their native ROS bags can be re-read from the CPU environment with examples.bag_report. Logs retain upstream warning messages. Native path length, sensor data and coverage use different measurement assumptions across scenes.
+[Exploration literature and benchmarks](../docs/exploration-papers.md) · [Experimental results](research-results.md)
 
-[ARiADNE](https://github.com/marmotlab/ARiADNE/tree/ea8bc6adb967dff29438dae3df089f4ec9b42920) is deferred. The GitHub metadata at the checked revision did not identify a license. No copy is bundled. A future integration would first isolate the original 2D task, verify its environment and weights, then export graph observations for comparison. The local graph controller is an independent baseline.
+| Planner | Executed scope |
+|---|---|
+| [TARE](TARE/README.md) | Original ground planner on a simulated XY follower |
+| [FALCON](FALCON/README.md) | Upstream planning and ideal position feedback with EXPLAB depth |
+| [ARiADNE](ARiADNE/README.md) | Released policy with the authors' 2D simulator |
+| [FAEP](FAEP/README.md) | Adapted cost cache and FUEL simulation, shared scene |
+| [FUEL](FUEL/README.md) | Native office demo and shared scene |
+| [EPIC](EPIC/README.md) | Native Garage demo |
+
+## Setup and verification
+
+Run from the checkout root after preparing the [CPU, learning, bag and Noetic environments](../docs/environment.md). These experiments do not require Runtime. All fetched code and build workspaces are project-local. Pinning source commits and a checkpoint digest helps identify the tested versions. The complete setup has not been repeated on a clean machine.
+
+```bash
+scripts/build_research.sh ARiADNE
+scripts/build_research.sh TARE
+scripts/build_research.sh FALCON
+scripts/build_research.sh FAEP
+scripts/check_research.sh runs/new-research
+```
+
+The last command uses a fresh directory and runs the new planners sequentially. It requires working ROS 1 and CPU environments. It stops on a planner exit. Preserve the failed directory and use the individual run instructions to diagnose a failing seed. The original FUEL and EPIC runs have their own instructions above. Keep Catkin overlays in separate processes.
+
+The lightweight matched suite only needs the CPU environment.
+
+```bash
+.cpu/bin/python -m examples.frontier_suite --out runs/new-cpu-comparison
+.cpu/bin/python -m examples.replay runs/new-cpu-comparison/NextView0
+```
+
+## Deferred backends
 
 [A-TARE](https://www.cmu-exploration.com/a-tare-planner) is deferred. No public aerial code revision was verified. A future adapter requires a released aerial planner, the matching navigation environment and a documented trajectory interface. Ground TARE is not substituted.
 

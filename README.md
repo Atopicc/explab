@@ -4,6 +4,10 @@ Research framework for simulated 3D exploration. Run all commands from this dire
 
 [Framework verification report](docs/framework.md) · [Experiment chart](runs/framework/overview.png) · [Research integrations](integrations/README.md)
 
+[Exploration papers and benchmark guide](docs/exploration-papers.md) · [Research results](integrations/research-results.md)
+
+Run the matched CPU planner comparison with `.cpu/bin/python -m examples.frontier_suite --out runs/new-comparison`. See [research setup](integrations/README.md) for TARE, FALCON, FAEP and ARiADNE.
+
 ## CPU quick start
 
 Use a fresh output path each time. Existing results are preserved.

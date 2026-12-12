@@ -1,4 +1,4 @@
-"""Export box faces to PCD, plus FUEL launch copies with matching ENU bounds."""
+"""Export box faces to PCD, plus FUEL or FAEP launch copies with matching ENU bounds."""
 
 import argparse
 import json
@@ -22,10 +22,10 @@ def surface(boxes, resolution=0.05):
     return np.unique(np.concatenate(parts).astype("<f4"), axis=0)
 
 
-def export(manifest, ws):
+def export(manifest, ws, paper="FUEL"):
     boxes = np.array(manifest["boxes"])
     xyz = surface(boxes)
-    scene = ws / "src/fuel_planner/exploration_manager/launch"
+    scene = ws / f"src/{paper.lower()}_planner/exploration_manager/launch"
     with (scene / "common.pcd").open("wb") as f:
         f.write(
             f"VERSION 0.7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\nWIDTH {len(xyz)}\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS {len(xyz)}\nDATA binary\n".encode()
@@ -43,7 +43,12 @@ def export(manifest, ws):
             ("box_min_", [0, 0, 0]),
             ("box_max_", [6, 4, 3]),
         ]:
-            launch.find(f".//arg[@name='{prefix}{axis}']").set("value", str(values[i]))
+            name = (
+                prefix + axis
+                if paper == "FUEL" or prefix == "init_"
+                else f"box_{axis}_{prefix[4:-1]}"
+            )
+            launch.find(f".//arg[@name='{name}']").set("value", str(values[i]))
     for inc in launch.iter("include"):
         inc.set("file", inc.get("file").replace("simulator.xml", "common.xml"))
     launch.write(scene / "common.launch")
@@ -53,5 +58,10 @@ def export(manifest, ws):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--paper", choices=["FUEL", "FAEP"], default="FUEL")
     args = parser.parse_args()
-    export(json.loads(args.manifest.read_text()), Path(".deps/FUEL-ws"))
+    export(
+        json.loads(args.manifest.read_text()),
+        Path(".deps/FUEL-ws" if args.paper == "FUEL" else ".deps/research/FAEP-ws"),
+        args.paper,
+    )

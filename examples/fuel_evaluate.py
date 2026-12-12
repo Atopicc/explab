@@ -15,7 +15,7 @@ from scipy.spatial.transform import Rotation, Slerp
 from .report import save_csv
 
 
-def evaluate(bag, manifest):
+def evaluate(bag, manifest, paper="FUEL"):
     m = json.loads(manifest.read_text())
     w = World(m["world"], m["seed"])
     if not np.array_equal(w.mesh, m["boxes"]):
@@ -72,8 +72,8 @@ def evaluate(bag, manifest):
         frames=len(records),
         unpaired=ignored,
         depth_stride=16,
-        source="FUEL simulated depth, odometry interpolation up to 100 ms bracket, first-hit clipped",
-        mode="offline scoring of recorded FUEL closed loop",
+        source=f"{paper} simulated depth, odometry interpolation up to 100 ms bracket, first-hit clipped",
+        mode=f"offline scoring of recorded {paper} closed loop",
         conservative_segment_flags=sum(
             w.blocked(a, b) for a, b in itertools.pairwise(xyz)
         ),
@@ -86,8 +86,9 @@ if __name__ == "__main__":
     p.add_argument("bag", type=Path)
     p.add_argument("manifest", type=Path)
     p.add_argument("out", type=Path)
+    p.add_argument("--paper", choices=["FUEL", "FAEP"], default="FUEL")
     a = p.parse_args()
-    info, records = evaluate(a.bag, a.manifest)
+    info, records = evaluate(a.bag, a.manifest, a.paper)
     a.out.mkdir(parents=True)
     (a.out / "summary.json").write_text(json.dumps(info, indent=2))
     save_csv(a.out / "coverage.csv", records)

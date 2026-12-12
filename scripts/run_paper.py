@@ -14,7 +14,7 @@ from probe_ros import process
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("paper", choices=["FUEL", "EPIC"])
+    p.add_argument("paper", choices=["FUEL", "FAEP", "EPIC"])
     p.add_argument("out", type=Path)
     p.add_argument("--seconds", type=int, default=20)
     p.add_argument("--common", action="store_true")
@@ -39,7 +39,7 @@ def main():
     from quadrotor_msgs.msg import PositionCommand
     from sensor_msgs.msg import Image, PointCloud2
 
-    fuel = a.paper == "FUEL"
+    fuel = a.paper in ("FUEL", "FAEP")
     odom = "/state_ukf/odom" if fuel else "/quad_0/lidar_slam/odom"
     cloud = "/pcl_render_node/depth" if fuel else "/quad0_pcl_render_node/cloud"
     launch = (
@@ -49,7 +49,7 @@ def main():
     )
     if a.common:
         if not fuel:
-            p.error("common launch currently supports FUEL")
+            p.error("common launch supports FUEL and FAEP")
         launch = ["exploration_manager", "common.launch"]
     with ExitStack() as stack:
         core = stack.enter_context(

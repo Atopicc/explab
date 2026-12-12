@@ -49,10 +49,16 @@ if __name__ == "__main__":
         from algorithms.cloud_greedy import Cloud
 
         agent = Cloud()
-    elif name == "Frontier":
-        from algorithms.voxel_frontier import Frontier
+    elif name == "NextView":
+        from algorithms.next_view import NextView
 
-        agent = Frontier()
+        agent = NextView()
+    elif name in ("Frontier", "NearestFrontier", "UtilityFrontier"):
+        from algorithms.voxel_frontier import Frontier, NearestFrontier, UtilityFrontier
+
+        agent = {
+            cls.__name__: cls for cls in (Frontier, NearestFrontier, UtilityFrontier)
+        }[name]()
     else:
-        parser.error("supported controllers are Cloud and Frontier")
+        parser.error("unknown controller")
     print(verify(args.path, agent), "commands reproduced")
