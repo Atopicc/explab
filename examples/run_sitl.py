@@ -14,6 +14,7 @@ from algorithms.cloud_greedy import Cloud
 from algorithms.next_view import NextView
 from algorithms.voxel_frontier import Frontier, NearestFrontier, UtilityFrontier
 
+from .native_sitl import NAMES
 from .report import save_csv
 from .sitl_scene import build, export
 
@@ -186,7 +187,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--agent",
-        choices=[*AGENTS, "ARiADNE", "GraphGreedy", "GraphPPO"],
+        choices=[*NAMES, *AGENTS, "ARiADNE", "GraphGreedy", "GraphPPO"],
         default="Cloud",
     )
     parser.add_argument(
@@ -194,7 +195,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--world",
-        choices=["cafe", "library", "depot", "two_rooms", "empty", "shelves"],
+        choices=["office", "cafe", "library", "depot", "two_rooms", "empty", "shelves"],
         default="two_rooms",
     )
     parser.add_argument("--seed", type=int, default=0)
@@ -203,4 +204,13 @@ if __name__ == "__main__":
     a = parser.parse_args()
     if a.steps < 1:
         parser.error("positive steps required")
-    run(a)
+    if a.agent in NAMES:
+        if a.world != "office":
+            parser.error("select --world office for the native ROS planners")
+        from .native_sitl import run as native_run
+
+        native_run(a.agent, a.out, a.steps)
+    elif a.world == "office":
+        parser.error("office requires a native ROS planner")
+    else:
+        run(a)

@@ -44,7 +44,7 @@ def test_limits():
 )
 def test_sitl_scene(tmp_path, name):
     if name in ("cafe", "library", "depot") and not all(
-        (CACHE / (k + ".sdf")).exists() for k in ASSETS
+        (CACHE / (k + ".sdf")).exists() for k in ASSETS if k != "office"
     ):
         pytest.skip("run scripts/fetch_scenes.py")
     w = build(name, 0)

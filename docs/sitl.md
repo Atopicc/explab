@@ -34,7 +34,7 @@ The [fetcher](../scripts/fetch_scenes.py) checks SHA-256 hashes of three OSRF SD
 * Frontier variants and NextView start with a known 1 m launch cube to account for the camera blind spot. It contributes no automatic coverage. The evaluator measures observed reachable free voxels at 0.25 m resolution and checks straight segments between samples against boxes inflated by 0.25 m. This check does not detect every possible physical contact.
 * ARiADNE uses the authors’ verified weights and graph policy. The adapter projects observations within 0.35 m of flight height onto a horizontal grid, inflates observed obstacles, and scales each simulation metre to four policy metres. A waypoint follower tracks selected nodes while scanning in yaw. The controller does not receive the static scene map. This is an experimental 2D adaptation to flight.
 * A successful episode writes a summary after receiving the terminal observation and checking the simulator exit. The suite also checks increasing time and positive coverage gain. Each folder holds the manifest, SDF, trajectory CSV, raw controller inputs and outputs in observations.npz, driver logs and PX4 ULog. Replay validates original controller commands before limiting. The CSV records limited commands and a final zero row for the terminal observation.
-* TARE, FALCON, FAEP, FUEL and EPIC retain their [separate simulation integrations](../integrations/README.md). They have no verified PX4 feedback path in this suite.
+* TARE, FALCON, FAEP, FUEL and EPIC run in the [office SITL suite](office-sitl.md). It uses native ROS 1 planners, separate sensor adapters and its own replay checks.
 
 ## Local validation
 

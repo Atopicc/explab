@@ -20,6 +20,10 @@ def main(out, scene, steps):
     import shutil
     from xml.etree import ElementTree as ET
 
+    native = sys.argv[4] if len(sys.argv) > 4 else None
+    lidar = native in ("TARE", "EPIC")
+    if native:
+        os.environ["PX4_GZ_MODEL_POSE"] = "22,29,0.1,0,0,0"
     physics = ET.parse(world)
     physics.find("world/physics/real_time_factor").text = "1"
     physics.find("world/physics/real_time_update_rate").text = "250"
@@ -35,6 +39,17 @@ def main(out, scene, steps):
     depth.find("camera/image/height").text = "112"
     depth.find("camera/horizontal_fov").text = "1.83"
     depth.find("update_rate").text = "15"
+    if native:
+        depth.find("camera/image/height").text = "120"
+        depth.find("camera/horizontal_fov").text = str(np.pi / 2)
+    if lidar:
+        link.append(
+            ET.fromstring("""<sensor name="office_scan" type="gpu_lidar">
+        <pose>0 0 .08 0 0 0</pose><topic>/office_scan</topic><update_rate>10</update_rate>
+        <lidar><scan><horizontal><samples>360</samples><resolution>1</resolution><min_angle>-3.14159265</min_angle><max_angle>3.12413936</max_angle></horizontal>
+        <vertical><samples>32</samples><resolution>1</resolution><min_angle>-0.52</min_angle><max_angle>0.78</max_angle></vertical></scan>
+        <range><min>0.3</min><max>22</max><resolution>0.01</resolution></range></lidar><always_on>true</always_on></sensor>""")
+        )
     tree.write(sdf)
     os.environ["GZ_SIM_RESOURCE_PATH"] = (
         str(camera.parent) + ":" + os.environ["GZ_SIM_RESOURCE_PATH"]
@@ -74,6 +89,10 @@ def main(out, scene, steps):
     gz.subscribe(Pose_V, "/world/default/dynamic_pose/info", pose)
     gz.subscribe(Image, "/depth_camera", lambda m: data.update(image=m))
     gz.subscribe(CameraInfo, "/camera_info", lambda m: data.update(info=m))
+    if lidar:
+        from gz.msgs10.laserscan_pb2 import LaserScan
+
+        gz.subscribe(LaserScan, "/office_scan", lambda m: data.update(lidar=m))
     rclpy.init()
     node = rclpy.create_node(ns)
     prefix = "/" + ns + "/fmu/"
@@ -141,7 +160,7 @@ def main(out, scene, steps):
                     0,
                 )
                 beat = now
-            if len(data) < 4 or not poses:
+            if len(data) < 4 + int(lidar) or not poses:
                 if now - start > 55:
                     raise TimeoutError(
                         (list(data), len(poses), node.get_topic_names_and_types())
@@ -222,6 +241,29 @@ def main(out, scene, steps):
             depth = np.frombuffer(img.data, "<f4").reshape(img.height, img.width)[v, u]
             fx, _, cx, _, fy, cy, *_ = info.intrinsics.k
             rays = np.stack([np.ones_like(u), (cx - u) / fx, (cy - v) / fy], -1)
+            extra = []
+            if native:
+                import base64
+
+                if lidar:
+                    scan = data["lidar"]
+                    st = stamp(scan)
+                    pose_scan = min(list(poses), key=lambda x: abs(x[0] - st))
+                    if abs(st - pose_scan[0]) > 75000000 or abs(st - ts) > 200000000:
+                        raise ValueError("stale lidar")
+                    payload = np.asarray(scan.ranges, "<f4")
+                    extra = [
+                        pose_scan,
+                        scan.count,
+                        scan.vertical_count,
+                        scan.angle_min,
+                        scan.angle_step,
+                        scan.vertical_angle_min,
+                        scan.vertical_angle_step,
+                    ]
+                else:
+                    payload = np.frombuffer(img.data, "<f4")
+                extra.append(base64.b64encode(payload).decode())
             print(
                 json.dumps(
                     [
@@ -234,12 +276,16 @@ def main(out, scene, steps):
                         np.nan_to_num(depth, nan=-1, posinf=-1, neginf=-1)
                         .flatten()
                         .tolist(),
+                        *extra,
                     ]
                 )
             )
             if not select.select([sys.stdin], [], [], 2)[0]:
                 raise TimeoutError("planner")
-            action = np.array(json.loads(sys.stdin.readline()), float)
+            reply = sys.stdin.readline()
+            if not reply:
+                raise RuntimeError("planner disconnected before episode completion")
+            action = np.array(json.loads(reply), float)
             if (
                 action.shape != (4,)
                 or not np.isfinite(action).all()

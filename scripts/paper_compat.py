@@ -94,3 +94,43 @@ for f in root.glob("global_planner/exploration_manager/include/*/*fsm*"):
                 "~FastExplorationFSM() { sync_cloud_odom_.reset(); }",
             )
         )
+
+# EPIC can enter yaw replanning after a recovery segment with no prior yaw curve.
+manager = root / "local_planner/minco_planner/src/planner_manager.cpp"
+if manager.exists():
+    code = manager.read_text()
+    anchor = "if (is_static) {\n    yaw_sp = start_yaw;"
+    guard = "if (is_static || local_data_.minco_yaw_traj_.getPieceNum() == 0) {\n    yaw_sp = start_yaw;"
+    if guard not in code:
+        if code.count(anchor) != 1:
+            raise ValueError("unexpected EPIC yaw implementation")
+        manager.write_text(code.replace(anchor, guard))
+
+# FUEL and FAEP share an SDF mapper. Seed a verified launch volume only when requested.
+for source in root.glob("*_planner/plan_env/src/sdf_map.cpp"):
+    text = source.read_text()
+    anchor = "  // Initialize ROS wrapper"
+    if "explab_launch_center" not in text:
+        if text.count(anchor) != 1:
+            raise ValueError("unexpected SDF source")
+        source.write_text(
+            text.replace(
+                anchor,
+                """
+      std::vector<double> center;
+      if (nh.getParam("explab_launch_center", center) && center.size() == 3) {
+        const Eigen::Vector3d p(center[0], center[1], center[2]);
+        Eigen::Vector3i lo, hi;
+        posToIndex(p - Eigen::Vector3d::Constant(0.49), lo);
+        posToIndex(p + Eigen::Vector3d::Constant(0.49), hi);
+        for (int x=lo.x(); x<=hi.x(); ++x)
+          for (int y=lo.y(); y<=hi.y(); ++y)
+            for (int z=lo.z(); z<=hi.z(); ++z) {
+              const Eigen::Vector3i cell(x,y,z);
+              if (isInMap(cell)) md_->occupancy_buffer_[toAddress(cell)] = mp_->clamp_min_log_;
+            }
+      }
+    """
+                + anchor,
+            )
+        )
