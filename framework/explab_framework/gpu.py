@@ -1,0 +1,84 @@
+"""Shared static mesh, independent positions, velocities and reset flags."""
+import itertools
+import numpy as np
+import warp as wp
+from .sim import beams
+
+@wp.func
+def limited(v:wp.vec3,cap:float):
+    return v*wp.min(1.,cap/wp.max(wp.length(v),1.e-8))
+
+@wp.kernel
+def move(pos:wp.array(dtype=wp.vec3),vel:wp.array(dtype=wp.vec3),
+         cmd:wp.array(dtype=wp.vec3),reset:wp.array(dtype=int),
+         boxes:wp.array(dtype=wp.vec3),collision:wp.array(dtype=int)):
+    i=wp.tid()
+    if reset[i]!=0:
+        pos[i]=wp.vec3(1.,2.,1.5)
+        vel[i]=wp.vec3(0.)
+        collision[i]=0
+    if collision[i]!=0:
+        return
+    v=vel[i]+limited(limited(cmd[i],1.)-vel[i],.4)
+    delta=.2*v
+    for j in range(boxes.shape[0]//2):
+        a=float(0.)
+        b=float(1.)
+        for k in range(3):
+            lo=boxes[2*j][k]-pos[i][k]
+            hi=boxes[2*j+1][k]-pos[i][k]
+            if delta[k]==0.:
+                if lo>0. or hi<0.:
+                    b=-1.
+            else:
+                x=lo/delta[k]
+                y=hi/delta[k]
+                a=wp.max(a,wp.min(x,y))
+                b=wp.min(b,wp.max(x,y))
+        if a<=b:
+            collision[i]=1
+            vel[i]=wp.vec3(0.)
+            return
+    pos[i]=pos[i]+delta
+    vel[i]=v
+
+@wp.kernel
+def cast(mesh:wp.uint64,p:wp.array(dtype=wp.vec3),dirs:wp.array2d(dtype=wp.vec3),
+         hit:wp.array2d(dtype=int),ranges:wp.array2d(dtype=float)):
+    i,j=wp.tid()
+    q=wp.mesh_query_ray(mesh,p[i],dirs[i,j],3.000001)
+    hit[i,j]=0
+    ranges[i,j]=3.
+    if q.result and q.t>1.e-6 and q.t<=3.:
+        hit[i,j]=1
+        ranges[i,j]=q.t
+
+class Batch:
+    def __init__(self,w,n):
+        self.n=n
+        self.device='cuda:0'
+        corners=np.array(list(itertools.product([0,1],repeat=3)))
+        vertices=np.concatenate([lo+corners*(hi-lo) for lo,hi in w.mesh])
+        faces=[]
+        for i in range(3):
+            for side in range(2):
+                ids=np.where(corners[:,i]==side)[0]
+                faces.extend(ids[[0,1,2,1,3,2]])
+        idx=np.concatenate([np.array(faces)+8*i for i in range(len(w.mesh))])
+        self.mesh=wp.Mesh(self.array(vertices),self.array(idx,wp.int32))
+        self.boxes=self.array(w.padded.reshape(-1,3))
+        self.p=self.array(np.tile([1,2,1.5],(n,1)))
+        self.v=self.array(np.zeros((n,3)))
+        self.c=self.array(np.zeros(n),wp.int32)
+        self.d=self.array(np.tile(beams(0),(n,1,1)))
+        self.h=wp.empty((n,153),dtype=int,device=self.device)
+        self.r=wp.empty((n,153),dtype=float,device=self.device)
+
+    def array(self,data,dtype=wp.vec3):
+        return wp.array(np.asarray(data),dtype=dtype,device=self.device)
+
+    def step(self,cmd,reset,directions=None):
+        if directions is not None: self.d=self.array(directions)
+        wp.launch(move,self.n,[self.p,self.v,self.array(cmd),self.array(reset,wp.int32),self.boxes,self.c],device=self.device)
+        wp.launch(cast,(self.n,153),[self.mesh.id,self.p,self.d,self.h,self.r],device=self.device)
+        return self.p.numpy(),self.h.numpy().astype(bool),self.r.numpy(),self.c.numpy()

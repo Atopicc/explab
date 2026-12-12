@@ -14,4 +14,7 @@ pyparsing==3.3.3
 pytest==9.2.0
 python-dateutil==4.0.0
 scipy==1.18.1
+setuptools==84.2.1
 tzdata==2026.6
+warp-lang==1.20.1
+wheel==0.48.0
