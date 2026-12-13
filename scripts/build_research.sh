@@ -79,8 +79,10 @@ case "$1" in
  sed -i 's/^#define BACKWARD_HAS_DW 1/#define BACKWARD_HAS_DW 0/' "$ws"/src/falcon_planner/exploration_utils/include/backward/backward.hpp
  f="$ws/src/falcon_planner/voxel_mapping/include/voxel_mapping/tsdf.h"
  grep -q "#include <mutex>" "$f" || sed -i "1i#include <mutex>" "$f"
- # Reserve time for graph construction and returning the incumbent tour.
- sed -i "s/elapsed_time.count() > time_limit)/elapsed_time.count() > 0.2 * time_limit)/" "$ws/src/falcon_planner/exploration_utils/src/sop_solver/solver.cpp"
+ # Restore the upstream solver budget on older cached workspaces.
+ solver=falcon_planner/exploration_utils/src/sop_solver/solver.cpp
+ sed -i 's/elapsed_time.count() > 0.2 \* time_limit)/elapsed_time.count() > time_limit)/' "$ws/src/$solver"
+ cmp "$base/FALCON/$solver" "$ws/src/$solver"
  targets="quadrotor_msgs exploration_manager poscmd_2_odom" ;;
  *) exit 2 ;;
 esac

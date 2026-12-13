@@ -101,7 +101,7 @@ class Rescan:
         return act
 
 
-def wall_guard(packet, act, slide=False):
+def wall_guard(packet, act, slide=False, margin=0.55):
     """Constrain closing velocity using body-height lidar, never the map."""
     from .office_mission import beams
 
@@ -127,7 +127,7 @@ def wall_guard(packet, act, slide=False):
         if sector in sectors:
             continue
         sectors.add(sector)
-        bound = max(-0.16, 0.9 * (d[j] - 0.55))
+        bound = max(-0.16, 0.9 * (d[j] - margin))
         v[:2] -= max(0, v[:2] @ n - bound) * n
     v[:3] *= min(1.0, 0.4 / max(1e-9, np.linalg.norm(v[:3])))
     v[3] = np.clip(v[3], -1.2, 1.2)
@@ -140,30 +140,38 @@ def run(name, out, steps, mission=False):
     w = Office()
     if mission:
         from .office_mission import Mission
-    guard = mission and name in ("TARE", "FALCON", "FAEP", "FUEL")
+    guard = mission
     rescan = Rescan(retreat=True) if mission and name in ("FALCON", "FAEP") else None
-    slide = mission and name == "FALCON"
+    margin = 0.68 if name in ("FALCON", "EPIC") else 0.55
     reason = None
     if np.any(
         ((w.mesh[:, 0] <= START + 0.5) & (w.mesh[:, 1] >= START - 0.5)).all(axis=1)
     ):
         raise ValueError("launch cube intersects geometry")
     export(w, out)
+    if os.getenv("EXPLAB_GUI"):
+        (out / "cutaway").mkdir()
+        export(w, out / "cutaway", walls_only=True)
     (out / "manifest.json").write_text(
         json.dumps(
             {
                 "agent": name,
                 "mission": mission,
+                "gui": bool(os.getenv("EXPLAB_GUI")),
+                "lidar_filter": "adjacent-azimuth-v1"
+                if name in ("TARE", "EPIC")
+                else None,
                 "ros": os.getenv("EXPLAB_ROS", "2"),
                 "instance": int(os.getenv("EXPLAB_INSTANCE", "7")),
                 "planner_rmw": os.getenv("EXPLAB_PLANNER_RMW", "rmw_cyclonedds_cpp")
                 if os.getenv("EXPLAB_ROS", "2") == "2"
                 else None,
                 "wall_guard": guard,
-                "slide": slide,
+                "slide": False,
+                "guard_margin": margin,
                 "rescan": bool(rescan),
                 "retreat": bool(rescan),
-                "depth_brake": name in ("FUEL", "FAEP", "FALCON") and not slide,
+                "depth_brake": name in ("FUEL", "FAEP", "FALCON"),
                 "world": w.name,
                 "steps": steps,
                 "size": w.size.tolist(),
@@ -227,7 +235,13 @@ def run(name, out, steps, mission=False):
                 packet = json.loads(line)
                 obs = observe(packet[:7])
                 p = obs.state.pose.position_m
+                if i and np.linalg.norm(p - prev) > 0.8:
+                    print("null", file=driver.stdin, flush=True)
+                    raise RuntimeError(
+                        f"pose discontinuity at sample {i}: {prev} to {p}"
+                    )
                 if w.blocked(prev, p):
+                    print("null", file=driver.stdin, flush=True)
                     raise RuntimeError(f"clearance violation at {p}")
                 if i:
                     distance += np.linalg.norm(p - prev)
@@ -251,17 +265,19 @@ def run(name, out, steps, mission=False):
                 yaw = np.arctan2(2 * (r * z + x * y), 1 - 2 * (y * y + z * z))
                 if mission:
                     covered, reason = evaluation.update(packet, distance)
+                    if os.getenv("EXPLAB_GUI") and (out / "stop").exists():
+                        reason = "user_stop"
                 act = (
                     follow(target, p, yaw, name == "TARE")
                     if i < steps and not reason
                     else np.zeros(4)
                 )
-                if name in ("FUEL", "FAEP", "FALCON") and not slide:
+                if name in ("FUEL", "FAEP", "FALCON"):
                     act = brake.apply(obs, act)
                 if guard and not reason and i < steps:
                     if rescan:
                         act = rescan.apply(packet, act)
-                    act = wall_guard(packet, act, slide)
+                    act = wall_guard(packet, act, margin=margin)
                 print(
                     json.dumps(None if reason else act.tolist(), allow_nan=False),
                     file=driver.stdin,

@@ -10,3 +10,9 @@ __pycache__/
 *.log
 release/
 .deps/
+/coverage.txt
+/path.txt
+.venv/
+.ruff_cache/
+*.pyc
+.env

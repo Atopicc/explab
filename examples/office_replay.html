@@ -1,0 +1,148 @@
+<!doctype html>
+<meta charset=utf-8>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EXPLAB · Willow Garage replay</title>
+<style>
+*{box-sizing:border-box}
+body{background:#091019;color:#edf5fb;font:14px system-ui;margin:0;padding:1.6vh 2vw;--line:#2b3a49}
+header,nav,section,footer{display:flex;align-items:center;gap:14px}
+header{height:6vh} strong{letter-spacing:2px;color:#7ae3ce} h1{font-size:clamp(17px,1.45vw,28px);font-weight:550}
+small,footer{color:#9bb0c6;font-size:13px}
+small{margin-left:auto}
+button,select{background:#1a2735;border:1px solid #374757;padding:8px 12px;color:inherit;border-radius:7px;cursor:pointer;font:inherit}
+button:hover,select:hover,article:hover{border-color:#90eedb}
+#play{background:#81e7ce;color:#08251e;font-weight:bold;min-width:85px}
+nav{margin:1vh 0 1.5vh;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+input{accent-color:#80e4cb;cursor:pointer}
+#seek{flex:1;min-width:140px}
+main{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:minmax(260px,37vh);gap:12px}
+article,aside{background:#111c28;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+article{cursor:zoom-in}
+section{padding:10px 14px;gap:10px;font-variant-numeric:tabular-nums}
+b{font-size:17px}
+i{width:9px;height:9px;border-radius:50%;display:inline-block}
+em{margin-left:auto;font-size:18px;font-weight:650;font-style:normal}
+canvas{display:block;width:100%;min-height:0;flex:1;object-fit:contain}
+article section:last-child{font-size:13px;color:#b8cade}
+footer{padding-top:1.4vh;flex-wrap:wrap}
+footer span{margin-left:auto}
+main.single{grid-template-columns:2fr 1fr;grid-auto-rows:minmax(490px,74vh)}
+.single article{cursor:zoom-out}
+[hidden]{display:none}
+@media(max-width:900px){main,main.single{grid-template-columns:1fr;grid-auto-rows:440px}header small{display:none}nav{position:sticky;top:0;background:#091019;padding:6px;z-index:1}}
+</style>
+<header><strong>EXPLAB</strong><h1>Willow Garage</h1><small>ROS 2 Jazzy &nbsp; / &nbsp; PX4 SITL &nbsp; / &nbsp; Recorded flights</small></header>
+<nav>
+<button id="play">Pause</button><button id="reset" title="Restart">↺</button>
+<output id="clock"></output><input type="range" id="seek" min="0" step=".1" aria-label="Simulation time">
+<select id="speed" aria-label="Playback speed"><option>0.5×</option><option>1×</option><option selected>4×</option><option>8×</option><option>16×</option><option>32×</option></select>
+<button id="common">Shared time</button><button id="end">Final</button>
+<select id="focusRun" aria-label="Planner"><option value="-1">All planners</option></select>
+<label><input type="checkbox" id="zoom"> Follow</label>
+<label><input type="checkbox" id="rays" checked> Rays</label>
+</nav>
+<main><aside><section><b>Reachable floor observed</b></section><canvas width="900" height="650"></canvas><section><small>Simulated seconds · dashed line at last shared time</small></section></aside></main>
+<footer>Colored floor = observed &nbsp; · &nbsp; White line = flight path &nbsp; · &nbsp; Arrow = heading <span>Click a map to enlarge &nbsp; / &nbsp; Space to pause &nbsp; / &nbsp; ← → step</span></footer>
+<script>
+const {grid,total,runs}=__DATA__;
+const $=id=>document.getElementById(id),main=document.querySelector('main'),chart=document.querySelector('aside canvas');
+const colors=['#54dacb','#ffaf62','#be9aff','#76baff','#eff178'];
+const duration=Math.max(...runs.map(r=>r.frames.at(-1)[0]));
+const commonTime=Math.min(...runs.map(r=>r.frames.at(-1)[0]));
+const topPct=Math.max(10,Math.ceil(Math.max(...runs.map(r=>r.frames.at(-1)[5]))*10/total)*10);
+$('common').textContent=commonTime+' s';
+let time=0,playing=true,prev=performance.now();
+$('seek').max=duration;
+function surface(w=600,h=470){
+ const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d');
+}
+const base=surface();
+for(let i=0;i<grid.length;i++){
+ base.fillStyle=['#111c28','#263747','#8497a9'][grid[i]];
+ base.fillRect(i%600,469-Math.floor(i/600),1,1);
+}
+runs.forEach((r,i)=>{
+ r.color=colors[i];r.map=surface();r.index=-1;
+ r.el=document.createElement('article');
+ r.el.innerHTML='<section><i style="background:'+r.color+'"></i><b>'+r.name+'</b><small>'+(i===0||i===4?'360° lidar':'90° depth')+'</small><em style="color:'+r.color+'"></em></section><canvas width="1200" height="940"></canvas><section><span></span><small></small></section>';
+ main.insertBefore(r.el,main.lastElementChild);
+ r.ctx=r.el.querySelector('canvas').getContext('2d');
+ $('focusRun').add(new Option(r.name,i));
+ r.el.onclick=()=>{$('focusRun').value=$('focusRun').value==i?-1:i;draw(true)};
+});
+function paint(r,force){
+ const a=r.frames;
+ let j=Math.min(a.length-1,Math.floor(time*5));
+ while(j>0 && a[j][0]>time)j--;
+ while(j+1<a.length&&a[j+1][0]<=time)j++;
+ if(!force&&j===r.index)return;
+ const m=r.map;
+ if(r.index<0||j<r.index){
+   m.drawImage(base.canvas,0,0);r.index=-1;
+ }
+ m.fillStyle=r.color+'a0';
+ for(let k=r.index+1;k<=j;k++)for(const p of a[k][6])m.fillRect(p%600,469-Math.floor(p/600),1,1);
+ r.index=j;
+ const [t,x,y,yaw,d,n,,hits]=a[j],X=x*10,Y=470-y*10,done=j===a.length-1;
+ const c=r.ctx,s=$('zoom').checked?2.5:1;
+ c.setTransform(2*s,0,0,2*s,-2*Math.max(0,Math.min(600*(s-1),X*s-300)),-2*Math.max(0,Math.min(470*(s-1),Y*s-235)));
+ c.imageSmoothingEnabled=false;c.drawImage(m.canvas,0,0);
+ if($('rays').checked&&!done){
+   c.beginPath();
+   for(let k=0;k<hits.length;k+=2){c.moveTo(X,Y);c.lineTo(hits[k],470-hits[k+1])}
+   c.strokeStyle='#ffffff55';c.lineWidth=.85/s;c.stroke();
+ }
+ c.beginPath();
+ for(let k=0;k<=j;k++)c.lineTo(a[k][1]*10,470-a[k][2]*10);
+ c.lineJoin='round';c.strokeStyle='#0b1726';c.lineWidth=6/s;c.stroke();c.strokeStyle='white';c.lineWidth=2.8/s;c.stroke();
+ c.translate(X,Y);c.rotate(-yaw);c.scale(1/s,1/s);
+ c.beginPath();c.moveTo(15,0);c.lineTo(-10,-10);c.lineTo(-5,0);c.lineTo(-10,10);c.closePath();
+ c.strokeStyle='#081019';c.lineWidth=6;c.stroke();c.fillStyle='white';c.fill();
+ r.el.querySelector('em').textContent=(100*n/total).toFixed(2)+'%';
+ r.el.querySelector('span').textContent=t.toFixed(1)+' s  ·  '+d.toFixed(1)+' m  ·  '+(n/100).toFixed(1)+' m²';
+ r.el.querySelector('section:last-child small').textContent=done?r.stop:playing?'playing':'paused';
+}
+function plot(){
+ const c=chart.getContext('2d'),x=t=>90+t*768/duration,y=n=>540-480*n/topPct;
+ c.clearRect(0,0,900,650);c.font='24px system-ui';c.fillStyle='#a9bed2';
+ for(let p=0;p<=topPct;p+=topPct/5){
+  c.fillText(p+'%',16,y(p)+8);c.fillStyle='#304153';c.fillRect(90,y(p),768,2);c.fillStyle='#a9bed2';
+ }
+ for(let t=0;t<=duration;t+=Math.ceil(duration/5))c.fillText(t,x(t)-12,580);
+ c.setLineDash([8,8]);c.strokeStyle='#b3c3d2';c.lineWidth=2;c.beginPath();c.moveTo(x(commonTime),60);c.lineTo(x(commonTime),540);c.stroke();c.setLineDash([]);
+ for(const [i,r] of runs.entries()){
+  c.strokeStyle=c.fillStyle=r.color;c.fillText(r.name,90+i*158,636);
+  c.beginPath();for(const f of r.frames)c.lineTo(x(f[0]),y(f[5]*100/total));
+  c.globalAlpha=.23;c.lineWidth=4;c.stroke();c.globalAlpha=1;
+  c.beginPath();for(let k=0;k<=r.index;k++){const f=r.frames[k];c.lineTo(x(f[0]),y(f[5]*100/total))}
+  c.lineWidth=5;c.stroke();const f=r.frames[r.index];c.beginPath();c.arc(x(f[0]),y(f[5]*100/total),7,0,Math.PI*2);c.fill();
+ }
+ c.fillStyle='white';c.fillRect(x(time),60,2,480);
+}
+function draw(force=false){
+ const focus=+$('focusRun').value;
+ main.classList.toggle('single',focus>=0);
+ runs.forEach((r,i)=>{r.el.hidden=focus>=0&&focus!==i;paint(r,force)});
+ $('clock').value=time.toFixed(1)+' / '+duration+' s';$('seek').value=time;
+ $('play').textContent=playing?'Pause':time===duration?'Replay':'Play';plot();
+}
+function jump(t,play=false){time=Math.min(duration,Math.max(0,t));playing=play;prev=performance.now();draw(true)}
+$('play').onclick=()=>jump(time===duration?0:time,!playing);
+$('reset').onclick=()=>jump(0,true);
+$('common').onclick=()=>jump(commonTime);
+$('end').onclick=()=>jump(duration);
+$('seek').oninput=e=>jump(+e.target.value);
+for(const id of ['zoom','rays','focusRun'])$(id).onchange=()=>draw(true);
+document.onkeydown=e=>{
+ if(e.target.matches('select')||!['Space','ArrowLeft','ArrowRight'].includes(e.code))return;
+ e.preventDefault();if(e.code==='Space')$('play').click();else jump(Math.round(time*5+(e.code==='ArrowLeft'?-1:1))/5)
+};
+function tick(now){
+ if(playing&&now-prev>32){
+  time=Math.min(duration,time+Math.min(now-prev,250)*parseFloat($('speed').value)/1000);prev=now;
+  if(time===duration)playing=false;draw(!playing)
+ }
+ requestAnimationFrame(tick)
+}
+draw(true);requestAnimationFrame(tick);
+</script>

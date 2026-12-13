@@ -326,6 +326,11 @@ def main(name, out, ws):
             raise TimeoutError("missing subscribers")
         if jazzy:
             record_nodes(out, children)
+        view = None
+        if jazzy and os.getenv("EXPLAB_GUI"):
+            from live_view import View
+
+            view = View(node)
         print("ready")
         for i, line in enumerate(sys.stdin):
             if i == 0:
@@ -361,7 +366,9 @@ def main(name, out, ws):
                 dirs = np.stack(
                     [np.cos(x) * np.cos(y), np.sin(x) * np.cos(y), np.sin(y)], -1
                 ).reshape(-1, 3)
-                keep = np.isfinite(a) & (a > 0.45) & (a < (12 if tare else 21.9))
+                from office_sensors import hits
+
+                keep = hits(a.reshape(ny, nx), 12 if tare else 21.9).ravel()
                 local = dirs[keep] * a[keep, None] + [0.12, 0.03, 0.322]
                 # Rotor tips appear as intermittent hits at body z = 0.295 m.
                 rotor = (abs(local[:, 2] - 0.295) < 0.025) & (
@@ -430,15 +437,29 @@ def main(name, out, ws):
                     trigger if falcon else Route(header=msg.header, poses=[trigger])
                 )
             current = latest
-            print(
-                json.dumps(
-                    current[1]
-                    if current
-                    and time.monotonic() - current[0] < (2 if tare else 0.5)
-                    and (tare or i > 10)
-                    else None
-                )
+            target = (
+                current[1]
+                if current
+                and time.monotonic() - current[0] < (2 if tare else 0.5)
+                and (tare or i > 10)
+                else None
             )
+            print(json.dumps(target))
+            if view:
+                if not cloud:
+                    v, u = np.mgrid[0:120:3, 0:160:3]
+                    d = np.nan_to_num(a.reshape(120, 160)[v, u], posinf=0, neginf=0)
+                    local = np.stack([d, (80 - u) * d / 80, (60 - v) * d / 80], -1)
+                    pts = (
+                        p
+                        + (
+                            local[np.isfinite(d) & (d > 0.3) & (d < 8)]
+                            + [0.13233, 0, 0.26078]
+                        )
+                        @ rot.T
+                    )
+                mount = [0.12, 0.03, 0.322] if cloud else [0.13233, 0, 0.26078]
+                view.update(msg, pts, target, p + rot @ mount)
 
 
 if __name__ == "__main__":

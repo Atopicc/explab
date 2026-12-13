@@ -1,0 +1,10 @@
+{
+  "FALCON": {
+    "frontier_finder.cluster_min": 75,
+    "frontier_finder.min_candidate_occupied_clearance": 0.65,
+    "uav_model.dynamics_parameters.max_linear_velocity": 0.32,
+    "exploration_manager.fsm.replan_duration_fast": 0.32,
+    "exploration_manager.fsm.replan_duration_default": 0.45,
+    "exploration_manager.fsm.replan_duration_slow": 0.65
+  }
+}

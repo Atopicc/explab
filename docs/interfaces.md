@@ -1,21 +1,35 @@
-# Simulation contracts
+# Architecture and contracts · 架构与接口
 
-Time uses integer nanoseconds, ENU metres, FLU body axes, radians, xyzw local-to-world quaternions. Pose holds float64 position_m[3], quat_xyzw[4], stamp_ns and frame_id. RobotState adds optional world linear and body angular vectors. Observation holds state, optional RangeScan and PointCloud. PointCloud.xyz is float32[N,3] with timestamp and frame.
+## Office data flow · 办公室数据流
 
-RangeScan has float32 origins and unit directions [R,3], ranges_m[R], Boolean hit and valid [R], stamp_ns, max_range and frame_id. Misses carry maximum range. Discard invalid returns. Default R=153 with a 17 by 9 camera in row-major order, local rays proportional to [1,u,v] for u from -1.3 to 1.3 and v from -.9 to .9. Extrinsics are identity. Lidar mode uses azimuth and elevation. Controllers assume the camera layout. Dropout and range noise default to zero.
+```text
+Gazebo → sitl_loop → native_sitl → native_planner → ROS 2 C++
+   ↑          ↑           ↑             ↓
+  PX4 ← XRCE-DDS ← tracking ← waypoint / trajectory
+                          ↘ recordings → offline verification
+```
 
-VelocityCommand uses float32 linear_enu_mps[3] and scalar yaw_rate_radps. Waypoint holds position_enu_m, optional yaw and tolerance. Transition contains observation, elapsed time, terminated, truncated and reason. The runner stops on collision and truncates at the tick budget. Velocity changes at most 0.4 m/s per 0.2 s tick and speed is capped at 1 m/s. The centre segment is checked against boxes expanded by 0.25 m along each axis. This is conservative at corners. A blocked move stays at the previous position. CPU ray intersections discard entry distances at or below 1e-6 m.
+[Driver](../scripts/sitl_loop.py) uses private Gazebo transport and DDS domain 80 + instance. [Worker](../scripts/native_planner.py) uses Cyclone DDS on localhost, domain 90 + instance. Local pipes carry one timestamped JSON observation and one reply per sample. The [runner](../examples/native_sitl.py) checks clearance, sends measurements and tracks native commands. Never pass evaluator geometry to a planner. PX4 receives OffboardControlMode and TrajectorySetpoint through Micro XRCE-DDS. A local MAVLink heartbeat is separate. MAVROS is absent.
 
-The evaluator labels a 6-connected grid of 0.25 m centres outside expanded obstacles. The start component is the denominator. Each valid measurement is clipped to the true first hit. Sorted DDA crossings use open intervals longer than 1e-7 m, simultaneous planes advance together, and floor assigns coplanar samples. Only unique free cells count. This approximation excludes wall margins and does not compute a full observable set. Frontier planning erodes known free space by a 3x3x3 stencil and routes with A*. Cloud keeps visits and ten recent hit clouds.
+[驱动](../scripts/sitl_loop.py)使用独立 Gazebo 分区及 DDS 域 80 加实例号。[工作进程](../scripts/native_planner.py)仅在本机运行 Cyclone DDS，域为 90 加实例号。每次采样通过本机管道交换带时间戳的 JSON 观测和一条回复。[实验进程](../examples/native_sitl.py)检查净空、发送测量并跟踪原规划器指令。禁止将评测几何信息传入规划器。PX4 经 Micro XRCE-DDS 接收 OffboardControlMode 和 TrajectorySetpoint，本机另发 MAVLink 心跳，无需 MAVROS。
 
-PPO consumes 18 rows of relative xyz, scaled clearance, visit count clipped and scaled, novelty, edge length and validity. Invalid rows are zero. Commands 0–17 select local candidates and 18 rotates. Selecting an invalid row also rotates. A decision lasts one tick. Reward is coverage gain minus 0.01 times distance in metres and one per collision. The Gymnasium wrapper returns five values. SB3 stores terminal_observation and TimeLimit.truncated before automatic reset. CPU workers sample seeds above 999. GPU workers share scene 1234 with independent motion and histories. Test seeds are below 1000. The exported NumPy actor uses first-index argmax and FP32 replay tolerances of 1e-4. Golden trace columns hold features, logits, action, edge count, velocity, yaw rate and visit count.
+| Contract · 契约 | English | 中文 |
+|---|---|---|
+| Pose | ENU metres, FLU body, xyzw local-to-world unit quaternion, integer nanoseconds. Planner origin offset (30, 23, 0) m. | 世界系 ENU，机体系 FLU，位置单位米，局部到世界的单位四元数按 xyzw 排列，时间为整数纳秒。规划原点偏移 (30, 23, 0) 米。 |
+| Clock | Gazebo elapsed time from the first airborne packet. About 5 Hz. Planners use ROS wall time. | 从首个空中数据包起计算仿真时间，约 5 Hz。规划器使用 ROS 墙钟。 |
+| TARE / EPIC | Registered 360 × 32 lidar and odometry. TARE uses map and terrain, EPIC uses world. | 配准的 360 × 32 激光雷达和里程计。TARE 使用 map 及地形，EPIC 使用 world。 |
+| FUEL / FAEP / FALCON | 160 × 120 depth in mm, fx = fy = 80, principal point (80, 60), 90° horizontal field. Optical pose, TransformStamped for FALCON. | 160 × 120 毫米深度，焦距 80 像素，主点 (80, 60)，水平视场 90°。提供光学位姿，FALCON 使用 TransformStamped。 |
+| Output | TARE publishes /way_point. Others publish /planning/pos_cmd. Null means no fresh target. ENU velocity and yaw rate become PX4 NED commands. | TARE 发布 /way_point，其余发布 /planning/pos_cmd。空值表示无新目标。ENU 速度与偏航角速度转换为 PX4 NED 指令。 |
+| Viewer | /explab/live markers and /explab/observed clouds. The display history clears traversed voxels. It has no feedback channel to the planners. | /explab/live 标记与 /explab/observed 点云。显示历史会清除后续射线穿过的体素。显示层不向规划器反馈。 |
 
-## Framework extensions
+## Recording · 记录格式
 
-The CPU raycaster accepts either float boxes [B,2,3] or triangles [T,3,3]. Triangle intersections are double-sided. Collision uses only expanded solids. Arbitrary triangle collision is unsupported. Sim.scan accepts a sensor-to-body rotation [3,3] and translation [3]. Rotation must be proper and the offset must fit inside the collision-free volume. Dropout and noise have independent seeded generators.
+`manifest.json` describes the world, agent and tracker. `nodes.json` records loaded binaries and hashes. `profile.json` stores overrides and generated YAML records resolved parameters. `trajectory.csv` contains tick, stamp_ns, measured xyz, yaw, cumulative distance, seen voxels, target and applied command. Mission rows add covered_cells. `sensors.jsonl.gz` contains timestamps, pose, NED velocity, sampled rays and depths, then the full planner payload. A ninth field on depth missions holds guard lidar only. [Reader](../examples/native_report.py) must match timestamps and sample counts exactly. Preserve compatibility or version the packet reader and replay fixtures together.
 
-Training defaults to two ticks per decision. The controller decodes once and holds that command. Each tick refreshes measurement, graph and coverage. A collision ends the macro immediately. Task supports 1–4 ticks and retains one tick for the standalone Gymnasium constructor. The 300-tick cap takes priority. Schema 1 maps invalid selections to a scan. Schema 2 masks unavailable motion logits during sampling, PPO updates and evaluation, keeping scan legal. A masked model is for the Framework only. examples.check_actor checks the NumPy inference arrays against the checkpoint. Do not load masked models through the schema 1 Runtime exporter. Architecture parameters are stored beside model.zip. episodes.monitor.csv records completed episodes. Partial episodes at training cutoff are excluded from the return curve.
+上述清单记录世界、算法与跟踪器，节点文件含实际加载的二进制哈希，参数文件保存覆盖值，YAML 保存解析结果。轨迹表记录步号、纳秒时间、实测位置、偏航、累计距离、已见体素、目标及实际指令，任务模式增加覆盖单元数。压缩传感器文件依次含时间戳、位姿、NED 速度、抽样射线和深度、完整规划观测。深度任务第九项只供跟踪保护使用。[读取器](../examples/native_report.py)须严格核对时间与帧数。格式变更须兼容旧版或同步升级读取器与回放样例。
 
-The Gazebo fixture renders 320 by 240 float depth. scripts/gz_camera.py samples the nearest pixels to the original 17 by 9 directions using measured intrinsics, converts optical z to ray length, and treats invalid pixels as missing. The motion model is the CPU kinematic integrator. Pose updates are sent only to the private simulated camera model. A frame is discarded after each pose command to allow rendering to catch up. The controller uses analytic target directions, so subpixel direction error is possible. This loop is independent of the PX4 X500 telemetry test.
+## Lightweight framework · 轻量框架
 
-ROS bags keep distinct acquisition and recording times. PX4 odometry is converted from NED/FRD to ENU/FLU only for finite unit attitudes and supported pose frames. The observer never joins unsynchronized odometry and camera epochs. It stores every arrival stamp separately and samples depth for the bag at most twice per simulated second. Missing depth fraction estimates gaps against the configured 30 Hz period and does not diagnose the transport layer. No coverage is inferred from telemetry alone.
+[Contracts](../shared/explab/__init__.py) use float32 scan origins and unit directions [R,3], ranges [R], boolean hit and valid masks. Misses carry maximum range. Drop invalid samples. VelocityCommand contains ENU m/s and rad/s. CPU simulation uses expanded boxes for collision and box or triangle ray intersections. The lightweight evaluator counts unique reachable free voxels in 3D. Office evaluation projects rays onto the floor. Keep the metrics separate.
+
+[接口](../shared/explab/__init__.py)使用 float32 的射线起点与单位方向 [R,3]、距离 [R]、命中和有效布尔掩码。未命中返回最大量程，丢弃无效样本。VelocityCommand 使用 ENU 米每秒和弧度每秒。CPU 仿真用膨胀盒检测碰撞，用盒或三角形求交。轻量评测统计三维可达自由体素，办公室评测将射线投影到地面。两类指标须分开报告。

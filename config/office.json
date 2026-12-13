@@ -1,0 +1,7 @@
+{
+  "TARE": {"kFrontierClusterMinSize": 3, "kMinAddFrontierPointNum": 3, "kLookAheadDistance": 1.6},
+  "EPIC": {"FrontierManager.cluster_min_size": 0.5, "FrontierManager.cluster_min_radius": 0.5, "FrontierManager.good_observation_trust_length": 5.0},
+  "FAEP": {"astar.max_search_time": 0.008, "sdf_map.obstacles_inflation": 0.48, "manager.clearance_threshold": 0.48, "frontier.cluster_min": 36},
+  "FUEL": {"astar.max_search_time": 0.004, "frontier.cluster_min": 38, "frontier.min_candidate_clearance": 0.4},
+  "FALCON": {"frontier_finder.cluster_min": 75, "frontier_finder.min_candidate_occupied_clearance": 0.65, "uav_model.dynamics_parameters.max_linear_velocity": 0.32}
+}

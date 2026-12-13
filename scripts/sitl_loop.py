@@ -32,6 +32,26 @@ def main(out, scene, steps):
     physics = ET.parse(world)
     physics.find("world/physics/real_time_factor").text = "1"
     physics.find("world/physics/real_time_update_rate").text = "250"
+    gui = native and os.getenv("EXPLAB_GUI")
+    if gui:
+        visual = physics.find(".//model[@name='room']/link/visual")
+        visual.find("geometry/mesh/uri").text = (
+            (out.parent / "cutaway/office.stl").resolve().as_uri()
+        )
+        visual.append(
+            ET.fromstring(
+                "<material><ambient>0.22 0.38 0.52 1</ambient><diffuse>0.22 0.38 0.52 1</diffuse></material>"
+            )
+        )
+        # The ground plane already renders the floor. The ceiling faces inward.
+        physics.find(".//model[@name='room']/link").append(
+            ET.fromstring("""
+        <visual name="ceiling_inside">
+          <pose>30 23.5 3 3.14159265 0 0</pose>
+          <cast_shadows>false</cast_shadows>
+          <geometry><plane><normal>0 0 1</normal><size>60 47</size></plane></geometry>
+        </visual>""")
+        )
     physics.write(world)
     camera = out / "models/OakD-Lite"
     shutil.copytree(Path(os.environ["PX4_GZ_MODELS"]) / "OakD-Lite", camera)
@@ -128,6 +148,29 @@ def main(out, scene, steps):
 
         agent = run([root / "dds/bin/MicroXRCEAgent", "udp4", "-p", port], "agent")
         server = run(["gz", "sim", "-s", "-r", "--headless-rendering", world], "gz")
+        if gui:
+            cfg = out / "live.config"
+            template = (root / "jazzy/share/gz/gz-sim8/gui/gui.config").read_text()
+            cfg.write_text(
+                template.split('<plugin filename="Shapes"')[0]
+                .replace("-6 0 6 0 0.5 0", "19 29 9 0 1.19 0")
+                .replace(
+                    'name="Camera Tracking">',
+                    'name="Camera Tracking"><follow_offset>-3 0 8</follow_offset>',
+                )
+                .replace('show_again="true"', 'show_again="false"')
+            )
+            run(["gz", "sim", "-g", "--gui-config", cfg.resolve()], "gui")
+            run(
+                [
+                    "bash",
+                    "-c",
+                    f"""sleep 12
+gz service -s /gui/follow --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean --timeout 4000 --req 'data: "x500_depth_{instance}"'
+gz service -s /gui/follow/offset --reqtype gz.msgs.Vector3d --reptype gz.msgs.Boolean --timeout 4000 --req 'x: -3 y: 0 z: 9'""",
+                ],
+                "follow",
+            )
         time.sleep(3)
         px = run(
             [

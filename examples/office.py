@@ -71,13 +71,14 @@ class Office(World):
         self.padded = self.mesh + np.array([[-0.25], [0.25]])
 
 
-def export(w, out):
+def export(w, out, *, walls_only=False):
     from explab_framework.sim import triangles
 
     # One static mesh avoids creating a thousand separate Gazebo links.
-    tri = triangles(w.mesh)
+    mesh = w.mesh[w.mesh[:, 0, 2] == 0] if walls_only else w.mesh
+    tri = triangles(mesh)
     cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-    center = w.mesh.mean(1).repeat(12, axis=0)
+    center = mesh.mean(1).repeat(12, axis=0)
     flip = ((tri.mean(1) - center) * cross).sum(1) < 0
     tri[flip] = tri[flip, ::-1]
     cross[flip] *= -1

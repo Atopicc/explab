@@ -93,7 +93,7 @@ for path, changes in (
             ),
             (
                 "    mtx_plan_.unlock();\n\n    pos = next_goal.pos;",
-                "    pos = next_goal.pos;",
+                "    // EXPLAB lock_guard owns the command queue.\n    pos = next_goal.pos;",
             ),
             (
                 "    displayTrajWithColor(traj_cmd_,",
@@ -139,9 +139,37 @@ for path, changes in (
 ):
     source = path.read_text()
     for old, new in changes:
+        if "k_end_whole = std::max" in old and "// EXPLAB measured restart" in source:
+            continue
         if new not in source:
             if source.count(old) != 1:
                 raise ValueError(f"unexpected FAEP queue access in {path}: {old}")
             source = source.replace(old, new)
     if source != path.read_text():
         path.write_text(source)
+
+# The original queue assumes an ideal trajectory follower. On simulated hardware
+# an interrupted trajectory can leave a persistent hold on the far side of a wall.
+source = impl.read_text()
+anchor = "    if (plan_.empty()) return FAIL;"
+if "// EXPLAB measured restart" not in source:
+    if source.count(anchor) != 1:
+        raise ValueError("unexpected FAEP planning entry")
+    impl.write_text(
+        source.replace(
+            anchor,
+            anchor
+            + """
+    // EXPLAB measured restart. Keep FAEP's own planner and cost function.
+    if (fd_->have_odom_ && (plan_.front().pos - fd_->odom_pos_).norm() > 0.55) {
+      state measured;
+      measured.pos = fd_->odom_pos_;
+      measured.vel = fd_->odom_vel_;
+      measured.accel.setZero();
+      measured.yaw = fd_->odom_yaw_;
+      measured.dyaw = measured.ddyaw = 0.0;
+      plan_.assign(1, measured);
+      ROS_WARN("EXPLAB FAEP restarting from odometry");
+    }""",
+        )
+    )

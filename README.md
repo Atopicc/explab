@@ -1,73 +1,49 @@
-# EXPLAB
+# EXPLAB · 三维自主探索仿真
 
-Research framework for simulated 3D exploration. Run all commands from this directory. The environments on this machine are already installed. For a new machine see [environment](docs/environment.md). See [results and limitations](PROGRESS.md) and [interfaces](docs/interfaces.md).
+EXPLAB runs TARE, FUEL, FAEP, FALCON and EPIC in a shared Willow Garage office using ROS 2 Jazzy, PX4 SITL and Gazebo Harmonic. Watch each flight in Gazebo and RViz, inspect recorded commands, or run the lightweight CPU experiments separately. This repository targets local simulation.
 
-[Framework verification report](docs/framework.md) · [Experiment chart](runs/framework/overview.png) · [Research integrations](integrations/README.md)
+EXPLAB 在同一个 Willow Garage 办公室中通过 ROS 2 Jazzy、PX4 SITL 和 Gazebo Harmonic 运行五种探索算法。可在 Gazebo 和 RViz 中逐个观看实时飞行，检查记录的指令，或单独运行轻量 CPU 实验。项目面向本地仿真。
 
-[Exploration papers and benchmark guide](docs/exploration-papers.md) · [Research results](integrations/research-results.md)
+[Setup and SOP · 安装与操作规程](docs/SOP.md) · [Architecture · 架构](docs/interfaces.md) · [Planners · 算法来源](integrations/README.md) · [Measurements · 评测](docs/office-missions.md) · [Other experiments · 其他实验](docs/framework.md) · [Papers · 文献](docs/exploration-papers.md) · [Contributing · 贡献规范](CONTRIBUTING.md)
 
-Run the matched CPU planner comparison with `.cpu/bin/python -m examples.frontier_suite --out runs/new-comparison`. See [research setup](integrations/README.md) for TARE, FALCON, FAEP and ARiADNE.
+## First run · 首次运行
 
-## PX4 and Gazebo exploration
+Use Ubuntu 24.04 x86-64, Python 3.12 with pip and venv, Git and a working compiler toolchain. Run from the repository root in a path without spaces. Check the [SOP](docs/SOP.md) for system packages and GPU requirements. Use a new output directory for every command that creates a run.
 
-The office runner uses **ROS 2 Jazzy** by default for TARE, FUEL, FAEP, FALCON and EPIC. Build the C++ nodes with `scripts/build_ros2.sh`. See the [port and replay checks](docs/ros2-planners.md) and [whole-office comparison](docs/office-missions.md).
+请在 Ubuntu 24.04 x86-64 上使用带 pip 和 venv 的 Python 3.12、Git 和编译工具链。在路径不含空格的仓库根目录执行命令。系统软件包和显卡要求见[操作规程](docs/SOP.md)。每次实验使用新的输出目录。
 
-Run the [five upstream planners in Willow Garage](docs/office-sitl.md) with `scripts/check_native_sitl.sh runs/new-office`. Use `.cpu/bin/python -m examples.run_sitl --agent FALCON --world office --steps 100 --out runs/new-falcon` for one flight.
-
-See the [closed-loop SITL guide and results](docs/sitl.md). Run one local simulation with `.cpu/bin/python -m examples.run_sitl --agent Frontier --world two_rooms --steps 50 --out runs/new-flight`. Run the full suite with `scripts/check_exploration_sitl.sh runs/new-sitl-suite`. Use a fresh output directory for each invocation.
-
-## CPU quick start
-
-Use a fresh output path each time. Existing results are preserved.
+**CPU only · 仅 CPU**
 
 ```bash
-source .cpu/bin/activate
-python -m pytest -m 'not gpu and not ros and not sitl'
-python -m examples.run_cloud --world two_rooms --seed 42 --steps 300 --out runs/new-cloud
-python -m examples.run_frontier --world two_rooms --seed 42 --steps 300 --out runs/new-frontier
-python -m examples.benchmark --world two_rooms --seeds 0 1 2 --out runs/new-bench
-python -m examples.custom_agent --out runs/new-custom --steps 20
-python -m examples.export_sdf runs/new-cloud/manifest.json runs/new-room.sdf
+scripts/setup.sh cpu
+scripts/check_cpu.sh runs/cpu-first
 ```
 
-World choices are empty, two_rooms and shelves. See examples/custom_agent.py for a scan-only policy. The baseline runners write a manifest, CSV, JSON summary, trajectory and coverage plot. Timeout retains the last observation. The denominator is a discrete reachable free set. The small scenes can saturate quickly.
-
-## Learning and CUDA geometry
+**Desktop simulation · 桌面仿真**
 
 ```bash
-.rl/bin/python -m examples.toy
-.rl/bin/python -m examples.train_graph --backend cpu --num-envs 8 --steps 20000 --seed 1 --out runs/new-train
-.rl/bin/python -m examples.eval_graph --checkpoint runs/new-train/model.zip --world two_rooms --seeds 100 101 102 --out runs/new-eval
-.gpu/bin/python -m pytest -m gpu -rs
-.gpu/bin/python -m examples.profile_sim --backend gpu --num-envs 1 8 32 128 --warmup 50 --steps 200 --out runs/new-profile
-.rl/bin/python -m examples.train_graph --backend gpu --num-envs 32 --steps 20000 --seed 1 --out runs/new-gpu
+scripts/setup_office.sh desktop
+.cpu/bin/python scripts/check_port.py
+scripts/live_office.sh runs/first-live TARE FUEL FAEP FALCON EPIC
 ```
 
-PPO uses CPU PyTorch in both configurations. CUDA handles simulation geometry. Training rounds up to complete rollouts of 125 steps per environment. Only load trusted checkpoints. The two training configurations differ in scene distribution and batch size.
+The window strip shows progress and lets you skip a planner or stop the queue. To run one algorithm, provide its name alone. For a server, replace `desktop` with `headless` and run `scripts/office_missions.sh runs/first-office EPIC`. A planner can stop with substantial unexplored space. See the [diagnostic record](docs/office-missions.md) before interpreting scores.
 
-## Framework checks
+桌面控制条显示进度，可跳到下一个算法或停止队列。只提供一个算法名即可单独运行。服务器安装时将 `desktop` 换为 `headless`，然后执行 `scripts/office_missions.sh runs/first-office EPIC`。算法结束时可能仍有大量未探索区域，解读指标前请阅读[诊断记录](docs/office-missions.md)。
 
-The commands below use the existing local environments. Each writes to a fresh output directory.
+## Storage and ownership · 存储与来源
 
-```bash
-scripts/check_cpu.sh
-scripts/check_gpu.sh
-.rl/bin/python -m pytest -m rl -q
-.cpu/bin/python -m pytest -m ros -q
-scripts/check_sitl.sh runs/my-sitl runs/framework/rooms.sdf
-.cpu/bin/python -m examples.sitl_replay runs/my-sitl/bag runs/my-sitl/replay
-```
+| Path · 路径 | English | 中文 |
+|---|---|---|
+| `shared/`, `framework/`, `algorithms/` | Data contracts, simulation, evaluation and local policies | 数据接口、仿真、评测及本地策略 |
+| `integrations/ros2/`, `scripts/` | C++ build inputs, ROS adapters, fetch and launch scripts | C++ 构建输入、ROS 适配、下载及启动脚本 |
+| `config/`, `examples/`, `tests/` | Profiles, experiments, regression checks | 参数配置、实验和回归测试 |
+| `docs/*.lock` | Dependency pins stored in Git | Git 中的依赖版本清单 |
+| `.deps/jazzy`, `.deps/ros2plan`, `.deps/rviz` | Local simulator, planner and viewer environments | 本地仿真、规划及可视化环境 |
+| `.deps/PX4-Autopilot`, `.deps/dds`, `.deps/messages` | PX4, XRCE agent, generated messages | PX4、XRCE 代理及生成的消息 |
+| `.deps/research`, `.deps/*-ws`, `.deps/ros2build`, `.deps/ros2install`, `.deps/scenes` | Source snapshots, workspaces, generated C++, executables and scenes | 源码快照、工作区、生成的 C++、可执行文件和场景 |
+| `.cpu/`, `.gpu/`, `.rl/`, `runs/` | Local environments and outputs, excluded from Git with `.deps/` | 本地环境与结果，和 `.deps/` 一同排除在 Git 外 |
 
-The check_sitl.sh script is an unarmed telemetry test. The camera controller experiment uses Gazebo depth and the kinematic motion model. For the recorded builds and experiments see [Framework reproduction](docs/framework.md).
+The [source register](integrations/README.md) distinguishes upstream code, compatibility fixes and simulation choices. Review licensing before redistribution. Runtime is outside the office workflow.
 
-## Earlier Runtime checks
-
-```bash
-bash scripts/check_parity.sh release/cloud/new
-bash scripts/check_graph.sh runs/new-train release/graph/new
-.rt/bin/python -I -m explab_runtime.run_graph release/graph/new
-```
-
-These checks are separate from Framework verification. Use only locally built or independently reviewed bundles. The checks install the selected wheels into .rt. Checksums detect file changes but do not authenticate a release. Select a fresh directory to rebuild after changing source or weights. To restore a previous bundle reinstall its wheels. No live flight interface is connected.
-
-The recorded run folders and releases are local and gitignored. Run .cpu/bin/python -m examples.results to rebuild runs/results.png from the recorded folders.
+[来源清单](integrations/README.md)区分上游算法、兼容性修复及仿真设置。再分发前请核对授权。办公室实验无需 Runtime。

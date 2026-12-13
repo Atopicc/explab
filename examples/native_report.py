@@ -99,7 +99,9 @@ def verify(path, w):
             if guard and i < m["steps"]:
                 if rescan:
                     expected = rescan.apply(packet, expected)
-                expected = wall_guard(packet, expected, slide)
+                expected = wall_guard(
+                    packet, expected, slide, manifest.get("guard_margin", 0.55)
+                )
             np.testing.assert_allclose(
                 expected, [float(row[k]) for k in ("vx", "vy", "vz", "rate")], atol=1e-7
             )
@@ -115,6 +117,7 @@ def verify(path, w):
 
 
 def report(out, paths):
+    out.mkdir(parents=True, exist_ok=True)
     w = Office()
     grid = raster()
     fig, (whole, zoom) = plt.subplots(1, 2, figsize=(13, 6))

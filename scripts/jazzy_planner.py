@@ -39,7 +39,7 @@ def quaternion_from_matrix(m):
     return np.linalg.eigh(k)[1][:, -1]
 
 
-def configurations(ws, xml, out):
+def configurations(ws, xml, out, overrides=None):
     import yaml
 
     packages = {
@@ -131,6 +131,10 @@ def configurations(ws, xml, out):
             values[key.replace("/", ".")] = val
         if name == "traj_server" and "exploration_node/odometry_topic" in params:
             values["odometry_topic"] = params["exploration_node/odometry_topic"]
+        if overrides and name != "traj_server":
+            from office_sensors import settings
+
+            settings(values, overrides)
         path = out / (name + ".yaml")
         path.write_text(yaml.safe_dump({"/**": {"ros__parameters": values}}))
         yield name, path, remaps
@@ -166,7 +170,12 @@ def start(stack, name, ws, out, xml):
     stack.callback(thread.join)
     stack.callback(stop.set)
     children = []
-    for nm, config, remaps in configurations(ws, xml, out):
+    profile = Path(os.getenv("EXPLAB_PROFILE", "config/office.json"))
+    overrides = json.loads(profile.read_text())[name]
+    (out / "profile.json").write_text(
+        json.dumps({name: overrides}, indent=2, allow_nan=False)
+    )
+    for nm, config, remaps in configurations(ws, xml, out, overrides):
         planner = nm != "traj_server"
         exe = Path(".deps/ros2install/lib/explab_planners").resolve() / (
             name + ("_node" if planner else "_traj")
