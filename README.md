@@ -10,6 +10,8 @@ Run the matched CPU planner comparison with `.cpu/bin/python -m examples.frontie
 
 ## PX4 and Gazebo exploration
 
+The office runner uses **ROS 2 Jazzy** by default for TARE, FUEL, FAEP, FALCON and EPIC. Build the C++ nodes with `scripts/build_ros2.sh`. See the [port and replay checks](docs/ros2-planners.md) and [whole-office comparison](docs/office-missions.md).
+
 Run the [five upstream planners in Willow Garage](docs/office-sitl.md) with `scripts/check_native_sitl.sh runs/new-office`. Use `.cpu/bin/python -m examples.run_sitl --agent FALCON --world office --steps 100 --out runs/new-falcon` for one flight.
 
 See the [closed-loop SITL guide and results](docs/sitl.md). Run one local simulation with `.cpu/bin/python -m examples.run_sitl --agent Frontier --world two_rooms --steps 50 --out runs/new-flight`. Run the full suite with `scripts/check_exploration_sitl.sh runs/new-sitl-suite`. Use a fresh output directory for each invocation.

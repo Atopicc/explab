@@ -1,6 +1,13 @@
 #!/bin/bash
 set -eo pipefail
 cd "$(dirname "$0")/.."
+case "$1" in FUEL|TARE|FALCON|FAEP|EPIC) ;; *) exit 2 ;; esac
+case ${EXPLAB_ROS:-2} in 1|2) ;; *) echo "EXPLAB_ROS must be 1 or 2" >&2; exit 2 ;; esac
+if [[ ${EXPLAB_ROS:-2} == 2 ]]; then
+ export EXPLAB_ROS=2 PYTHONPATH="$PWD/shared:$PWD/framework:${PYTHONPATH:-}"
+ case "$1" in FUEL|EPIC) base=$PWD/.deps ;; *) base=$PWD/.deps/research ;; esac
+ exec scripts/ros2_env.sh python -u scripts/native_planner.py "$@" "$base/$1-ws"
+fi
 .deps/bin/micromamba run -p "$PWD/.deps/noetic" bash -ec '
 base="$PWD/.deps/research"
 case "$1" in

@@ -1,8 +1,9 @@
-"""Connect a private Noetic research planner to the existing PX4 Gazebo runner."""
+"""Connect a native ROS research planner to the existing PX4 Gazebo runner."""
 
 import argparse
 import gzip
 import json
+import os
 import select
 import subprocess
 from collections import deque
@@ -24,6 +25,8 @@ def follow(target, p, yaw, tare):
     if target is None:
         return np.zeros(4)
     diff = np.asarray(target[:3]) + OFFSET - p
+    if len(target) == 7:
+        diff += np.asarray(target[4:]) / 1.7
     if tare:
         diff[2] = 1.5 - p[2]
     heading = np.arctan2(diff[1], diff[0]) if tare else target[3]
@@ -58,10 +61,89 @@ class DepthBrake:
         ]
 
 
-def run(name, out, steps):
+class Rescan:
+    """Briefly rotate a blocked depth camera to refresh the local map."""
+
+    def __init__(self, retreat=False):
+        self.retreat = retreat
+        self.trace = deque(maxlen=300)
+        self.back = None
+        self.last_back = -100_000_000_000
+        self.positions = deque(maxlen=55)
+        self.until = 0
+
+    def apply(self, packet, act):
+        now = packet[0]
+        xy = np.array(packet[2][:2])
+        self.trace.append(xy)
+        if now >= self.until:
+            self.positions.append(packet[2][:2])
+            if (
+                len(self.positions) == 55
+                and np.ptp(self.positions, axis=0).max() < 0.38
+            ):
+                self.until = now + 6_000_000_000
+                self.back = None
+                if self.retreat and now - self.last_back > 60_000_000_000:
+                    # Back out toward a recent pose, subject to live lidar limits.
+                    for point in reversed(self.trace):
+                        if np.linalg.norm(point - xy) >= 1.2:
+                            self.back = point
+                            self.last_back = now
+                            break
+                self.positions.clear()
+        if now < self.until:
+            v = np.zeros(2)
+            if self.back is not None:
+                delta = self.back - xy
+                v = delta * min(1.0, 0.28 / max(np.linalg.norm(delta), 1e-6))
+            return np.array([*v, act[2], 1.1])
+        return act
+
+
+def wall_guard(packet, act, slide=False):
+    """Constrain closing velocity using body-height lidar, never the map."""
+    from .office_mission import beams
+
+    cloud = packet[:7] + packet[8] if len(packet) == 9 else packet
+    origin, dirs, ranges = beams(cloud)
+    p = np.asarray(packet[2][:2])
+    delta = origin + dirs * ranges[:, None] - p
+    d = np.linalg.norm(delta, axis=1)
+    # Discard rotor returns. Keep closest surface per angular sector.
+    near = np.flatnonzero((d > 0.38) & (d < 1.2))
+    v = act.copy()
+    sectors = set()
+    normals = []
+    for j in near[np.argsort(d[near])]:
+        n = delta[j] / d[j]
+        # Adjacent returns on a flat wall constrain the same normal.
+        # Repeated radial projections would also cancel tangential motion.
+        if slide:
+            if any(n @ existing > 0.45 for existing in normals):
+                continue
+            normals.append(n)
+        sector = int(np.floor(np.arctan2(n[1], n[0]) * 36 / np.pi))
+        if sector in sectors:
+            continue
+        sectors.add(sector)
+        bound = max(-0.16, 0.9 * (d[j] - 0.55))
+        v[:2] -= max(0, v[:2] @ n - bound) * n
+    v[:3] *= min(1.0, 0.4 / max(1e-9, np.linalg.norm(v[:3])))
+    v[3] = np.clip(v[3], -1.2, 1.2)
+    return v
+
+
+def run(name, out, steps, mission=False):
     out = out.resolve()
     out.mkdir(parents=True)
     w = Office()
+    if mission:
+        from .office_mission import Mission
+    guard = mission and name in ("TARE", "FALCON", "FAEP", "FUEL")
+    rescan = Rescan(retreat=True) if mission and name in ("FALCON", "FAEP") else None
+    slide = mission and name == "FALCON"
+    reason = None
     if np.any(
         ((w.mesh[:, 0] <= START + 0.5) & (w.mesh[:, 1] >= START - 0.5)).all(axis=1)
     ):
@@ -71,7 +153,17 @@ def run(name, out, steps):
         json.dumps(
             {
                 "agent": name,
-                "depth_brake": name == "FUEL",
+                "mission": mission,
+                "ros": os.getenv("EXPLAB_ROS", "2"),
+                "instance": int(os.getenv("EXPLAB_INSTANCE", "7")),
+                "planner_rmw": os.getenv("EXPLAB_PLANNER_RMW", "rmw_cyclonedds_cpp")
+                if os.getenv("EXPLAB_ROS", "2") == "2"
+                else None,
+                "wall_guard": guard,
+                "slide": slide,
+                "rescan": bool(rescan),
+                "retreat": bool(rescan),
+                "depth_brake": name in ("FUEL", "FAEP", "FALCON") and not slide,
                 "world": w.name,
                 "steps": steps,
                 "size": w.size.tolist(),
@@ -90,6 +182,7 @@ def run(name, out, steps):
             child = stack.enter_context(
                 subprocess.Popen(
                     args,
+                    env={**os.environ, "EXPLAB_FEEDFORWARD": "1" if mission else ""},
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=stack.enter_context((out / log).open("x")),
@@ -112,12 +205,16 @@ def run(name, out, steps):
                 str(out / "room.sdf"),
                 str(steps),
                 name,
+                *(["--guard"] if guard else []),
             ],
             "driver.log",
         )
         record = stack.enter_context(
             gzip.open(out / "sensors.jsonl.gz", "wt", compresslevel=1)
         )
+        if mission:
+            evaluation = Mission(out)
+            stack.callback(evaluation.log.close)
         prev = START
         distance = 0.0
         moving = 0
@@ -140,20 +237,33 @@ def run(name, out, steps):
                 s = obs.scan
                 v = s.valid
                 seen.update(traverse(s.origins[v], s.directions[v], s.ranges_m[v]))
-                worker.stdin.write(json.dumps(packet[:5] + packet[7:]) + "\n")
+                worker.stdin.write(
+                    json.dumps(
+                        packet[:5] + (packet[7:8] if len(packet) == 9 else packet[7:])
+                    )
+                    + "\n"
+                )
                 worker.stdin.flush()
                 if not select.select([worker.stdout], [], [], 1)[0]:
                     raise TimeoutError("ROS worker")
                 target = json.loads(worker.stdout.readline())
                 x, y, z, r = packet[3]
                 yaw = np.arctan2(2 * (r * z + x * y), 1 - 2 * (y * y + z * z))
+                if mission:
+                    covered, reason = evaluation.update(packet, distance)
                 act = (
-                    follow(target, p, yaw, name == "TARE") if i < steps else np.zeros(4)
+                    follow(target, p, yaw, name == "TARE")
+                    if i < steps and not reason
+                    else np.zeros(4)
                 )
-                if name == "FUEL":
+                if name in ("FUEL", "FAEP", "FALCON") and not slide:
                     act = brake.apply(obs, act)
+                if guard and not reason and i < steps:
+                    if rescan:
+                        act = rescan.apply(packet, act)
+                    act = wall_guard(packet, act, slide)
                 print(
-                    json.dumps(act.tolist(), allow_nan=False),
+                    json.dumps(None if reason else act.tolist(), allow_nan=False),
                     file=driver.stdin,
                     flush=True,
                 )
@@ -176,6 +286,10 @@ def run(name, out, steps):
                         "rate": act[3],
                     }
                 )
+                if mission:
+                    rows[-1]["covered_cells"] = covered
+                    if reason:
+                        break
         finally:
             if rows:
                 save_csv(out / "trajectory.csv", rows)
@@ -189,7 +303,7 @@ def run(name, out, steps):
     )
     result = {
         "agent": name,
-        "steps": steps,
+        "steps": len(rows) - 1,
         "seconds": (rows[-1]["stamp_ns"] - rows[0]["stamp_ns"]) / 1e9,
         "horizontal_commands": moving,
         "path_m": distance,
@@ -197,6 +311,14 @@ def run(name, out, steps):
         "observed_voxels": len(seen),
         "initial_voxels": rows[0]["seen"],
     }
+    if mission:
+        result.update(
+            stop=reason or "horizon",
+            covered_cells=covered,
+            total_cells=evaluation.coverage.total,
+            coverage_pct=100 * covered / evaluation.coverage.total,
+        )
+        (out / "mission.json").write_text(json.dumps(result, indent=2))
     print(result, flush=True)
     if moving < 5 or reach < 0.4 or len(seen) <= rows[0]["seen"]:
         raise RuntimeError("insufficient exploration")
@@ -208,5 +330,6 @@ if __name__ == "__main__":
     parser.add_argument("name", choices=NAMES)
     parser.add_argument("out", type=Path)
     parser.add_argument("--steps", type=int, default=70)
+    parser.add_argument("--mission", action="store_true")
     a = parser.parse_args()
-    run(a.name, a.out, a.steps)
+    run(a.name, a.out, a.steps, a.mission)

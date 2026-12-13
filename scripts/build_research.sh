@@ -12,7 +12,13 @@ fetch(){
  fi
  test "$(git -C "$dest" rev-parse HEAD)" = "$2"
 }
-noetic(){ .deps/bin/micromamba run -p "$PWD/.deps/noetic" "$@"; }
+planner_toolchain(){
+ if [[ ${EXPLAB_SOURCE_ONLY:-0} == 1 ]]; then
+  scripts/ros2_env.sh "$@"
+ else
+  .deps/bin/micromamba run -p "$PWD/.deps/noetic" "$@"
+ fi
+}
 ws=$base/$1-ws
 case "$1" in
  ARiADNE)
@@ -45,12 +51,19 @@ case "$1" in
  test -d "$ws/src/tare_planner" || cp -a "$base/tare_planner/src/tare_planner" "$ws/src/"
  f="$ws/src/tare_planner/src/keypose_graph/keypose_graph.cpp"
  grep -q "#include <stack>" "$f" || sed -i "1i#include <stack>" "$f"
+ # Sample only from the remaining candidates after erase and re-ranking.
+ f="$ws/src/tare_planner/src/local_coverage_planner/local_coverage_planner.cpp"
+ sed -i '/Randomly select the next point/,/queue_idx = gen_next_queue_idx(gen);/{s/queue\.size()/queue_copy.size()/g;s/queue\[i\]/queue_copy[i]/g;}' "$f"
  targets=tare_planner ;;
  FALCON)
  fetch HKUST-Aerial-Robotics/FALCON 312eb4d32c6c7af1a482f94a0a204aa2bb150cca
  fetch google/glog b33e3bad4c46c8a6345525fd822af355e5ef9446
- noetic cmake -S "$base/glog" -B "$base/glog-build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_INSTALL_PREFIX="$base/glog-prefix" -DWITH_GFLAGS=OFF -DBUILD_TESTING=OFF -DWITH_UNWIND=OFF
- noetic cmake --build "$base/glog-build" -j2 --target install
+ if [[ ${EXPLAB_SOURCE_ONLY:-0} != 1 || ! -e "$base/glog-prefix/lib/libglog.so" ]]; then
+ glog_build="$base/glog-ninja-build"
+ if [[ ${EXPLAB_SOURCE_ONLY:-0} == 1 ]]; then glog_build="$base/glog-jazzy-build"; fi
+ planner_toolchain cmake -S "$base/glog" -B "$glog_build" -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_INSTALL_PREFIX="$base/glog-prefix" -DWITH_GFLAGS=OFF -DBUILD_TESTING=OFF -DWITH_UNWIND=OFF
+ planner_toolchain cmake --build "$glog_build" -j2 --target install
+ fi
  mkdir -p "$ws/src"
  for pkg in falcon_planner uav_simulator/utils/quadrotor_msgs uav_simulator/poscmd_2_odom; do
  test -d "$ws/src/${pkg##*/}" || cp -a "$base/FALCON/$pkg" "$ws/src/"
@@ -71,7 +84,8 @@ case "$1" in
  targets="quadrotor_msgs exploration_manager poscmd_2_odom" ;;
  *) exit 2 ;;
 esac
-noetic bash -ec '
+if [[ ${EXPLAB_SOURCE_ONLY:-0} == 1 ]]; then exit 0; fi
+planner_toolchain bash -ec '
 cd "$1"
 export CPLUS_INCLUDE_PATH="$1/devel/include:$1/src/eigen_conversions/include:$2/glog-prefix/include:$CONDA_PREFIX/include/eigen3:$CONDA_PREFIX/include"
 export LIBRARY_PATH="$2/glog-prefix/lib:$CONDA_PREFIX/lib"

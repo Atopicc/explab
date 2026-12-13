@@ -1,4 +1,4 @@
-"""Patch only extracted build copies for the isolated Noetic toolchain."""
+"""Patch only extracted build copies for the EXPLAB planner builds."""
 
 import re
 import sys
@@ -134,3 +134,96 @@ for source in root.glob("*_planner/plan_env/src/sdf_map.cpp"):
                 + anchor,
             )
         )
+
+# A tracked pose can coincide with an active FALCON grid center. Preserve
+# positive off-diagonal costs without accepting negative or NaN path costs.
+grid = root / "falcon_planner/exploration_preprocessing/src/hierarchical_grid.cpp"
+if grid.exists():
+    source = grid.read_text()
+    anchor = "cost = getAStarCostYaw(cur_pos, center_free, cur_vel, 0.0, 0.0);"
+    floor = "if (cost >= 0.0 && cost <= 1e-4) cost = 1.01e-4;"
+    if floor not in source:
+        assert anchor in source
+        grid.write_text(source.replace(anchor, anchor + "\n        " + floor))
+
+# FUEL can replan from the planned endpoint before PX4 catches up.
+# shortenPath collapses a sub-millimetre path to one point. Ask the FSM
+# for its normal measured-odometry retry before the polynomial fit.
+manager = root / "fuel_planner/exploration_manager/src/fast_exploration_manager.cpp"
+if manager.exists():
+    source = manager.read_text()
+    anchor = "shortenPath(ed_->path_next_goal_);"
+    retry = "if (ed_->path_next_goal_.size() < 3) return FAIL;"
+    if retry not in source:
+        assert anchor in source
+        manager.write_text(source.replace(anchor, anchor + "\n  " + retry))
+
+# On simulated tracking lag, start FALCON's next solve from odometry.
+fsm = root / "falcon_planner/exploration_manager/src/exploration_fsm.cpp"
+if fsm.exists():
+    source = fsm.read_text()
+    anchor = "fd_->start_yaw_(2) = info->yawdotdot_traj_.evaluateDeBoorT(t_r)[0];"
+    recover = """
+      if (std::getenv("EXPLAB_FEEDFORWARD") &&
+          std::getenv("EXPLAB_FEEDFORWARD")[0] == '1' &&
+          (fd_->start_pos_ - fd_->odom_pos_).norm() > 0.35) {
+        fd_->start_pos_ = fd_->odom_pos_;
+        fd_->start_vel_ = fd_->odom_vel_;
+        fd_->start_acc_.setZero();
+        fd_->start_yaw_ << fd_->odom_yaw_, 0, 0;
+      }"""
+    if recover not in source:
+        assert source.count(anchor) == 1
+        fsm.write_text(
+            "#include <cstdlib>\n" + source.replace(anchor, anchor + recover)
+        )
+
+# EPIC's GridNode::safe_bubble is a non-owning alias. Free the pool
+# allocations exactly once, including bubbles not yet assigned to a node.
+bubble = root / "local_planner/path_searching/src/bubble_astar.cpp"
+if bubble.exists():
+    source = bubble.read_text()
+    bad = "delete path_node_pool_[i]->safe_bubble;"
+    fix = "delete bubble_node_pool_[i];"
+    if fix not in source:
+        if source.count(bad) != 1:
+            raise ValueError("unexpected EPIC bubble ownership")
+        bubble.write_text(source.replace(bad, fix))
+
+# EigenSolver::eigenvectors() returns a temporary. A lazy real() expression
+# can outlive it, corrupting the split axis. Keep an unsplittable frontier whole.
+for finder in root.glob("*_planner/*/src/frontier_finder.cpp"):
+    text = finder.read_text()
+    if "bool FrontierFinder::splitHorizontally" not in text:
+        continue
+    fixed = text.replace(
+        "auto values = es.eigenvalues().real();",
+        "const Eigen::Vector2d values = es.eigenvalues().real();",
+    )
+    fixed = fixed.replace(
+        "auto vectors = es.eigenvectors().real();",
+        "const Eigen::Matrix2d vectors = es.eigenvectors().real();",
+    )
+    guard = "if (ftr1.cells_.empty() || ftr2.cells_.empty()) return false;"
+    if guard not in fixed:
+        match = re.search(
+            r"(?m)^([ ]+)computeFrontierInfo\(ftr1\);\n\1computeFrontierInfo\(ftr2\);",
+            fixed,
+        )
+        if not match:
+            raise ValueError(f"unexpected frontier split in {finder}")
+        keep = (
+            "frontier.first_pc_ = first_pc;\n" + match[1]
+            if "frontier.first_pc_ = first_pc;" in fixed
+            else ""
+        )
+        fixed = (
+            fixed[: match.start()]
+            + match[1]
+            + keep
+            + guard
+            + "\n"
+            + fixed[match.start() :]
+        )
+    if fixed != text:
+        finder.write_text(fixed)

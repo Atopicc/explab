@@ -12,12 +12,13 @@ if ! test -f "$root/px/installed"; then
  touch "$root/px/installed"
 fi
 mkdir -p "$root/px-tools"
-for name in ar ld ranlib nm objcopy objdump strip size; do ln -sfn "$root/noetic/bin/x86_64-conda-linux-gnu-$name" "$root/px-tools/$name"; done
-export PATH="$root/px-tools:$root/px/bin:$root/noetic/bin:$PATH"
+for name in ar ld ranlib nm objcopy objdump strip size; do ln -sfn "$root/ros2plan/bin/x86_64-conda-linux-gnu-$name" "$root/px-tools/$name"; done
+export PATH="$root/px-tools:$root/px/bin:$root/ros2plan/bin:$PATH"
 export CMAKE_PREFIX_PATH="$root/jazzy"
 export PKG_CONFIG_PATH="$root/jazzy/lib/pkgconfig"
-export CC="$root/noetic/bin/gcc" CXX="$root/noetic/bin/g++"
+export CC="$root/ros2plan/bin/gcc" CXX="$root/ros2plan/bin/g++"
 cd "$src"
 git submodule update --init --recursive --depth 1 --jobs 4 Tools/simulation/gz src/lib/events/libevents src/modules/mavlink/mavlink src/modules/uxrce_dds_client/Micro-XRCE-DDS-Client src/drivers/gps/devices src/modules/simulation/gz_plugins/optical_flow/PX4-OpticalFlow
-cmake --fresh -S . -B build/px4_sitl_default -G Ninja -DCMAKE_AR="$root/noetic/bin/gcc-ar" -DCMAKE_RANLIB="$root/noetic/bin/gcc-ranlib" -DCONFIG=px4_sitl_default -DPYTHON_EXECUTABLE="$root/px/bin/python"
-cmake --build build/px4_sitl_default --parallel 3
+cmake --fresh -S . -B build/px4_sitl_default -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_AR="$root/ros2plan/bin/gcc-ar" -DCMAKE_RANLIB="$root/ros2plan/bin/gcc-ranlib" -DCONFIG=px4_sitl_default -DPYTHON_EXECUTABLE="$root/px/bin/python"
+# EXPLAB uses Gazebo built-ins. The optional PX4 optical-flow plugin requires OpenCV 4.
+cmake --build build/px4_sitl_default --target px4 --parallel 3

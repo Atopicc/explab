@@ -1,5 +1,9 @@
 # EXPLAB verification record
 
+## ROS 2 office planners
+
+The default [Jazzy planner stack](docs/ros2-planners.md) runs TARE, FUEL, FAEP, FALCON and EPIC with PX4 Gazebo SITL. [Long missions](docs/office-missions.md) include measured paths, elapsed simulation time, coverage, equal-time comparisons and stop reasons. None reached full coverage. The older records below describe earlier revisions.
+
 ## Exploration paper integrations
 
 See the [literature review](docs/exploration-papers.md) and [experiment record](integrations/research-results.md) for the newer TARE, FAEP, FALCON and ARiADNE runs and three local classical baselines. The Runtime and Shared trees were unchanged.

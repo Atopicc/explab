@@ -13,10 +13,10 @@ import numpy as np
 
 
 @contextmanager
-def process(cmd, path):
+def process(cmd, path, *, cwd=None, check=False):
     with path.open("x") as f:
         proc = subprocess.Popen(
-            cmd, stdout=f, stderr=subprocess.STDOUT, start_new_session=True
+            cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, start_new_session=True
         )
         try:
             yield proc
@@ -28,6 +28,8 @@ def process(cmd, path):
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
+            if check and proc.returncode != 0:
+                raise subprocess.CalledProcessError(proc.returncode, cmd)
 
 
 def main():

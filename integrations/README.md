@@ -1,6 +1,6 @@
 # Research integrations
 
-[PX4 Gazebo office flights](../docs/office-sitl.md) cover all five ROS planners. The table below describes the standalone experiments.
+[PX4 Gazebo office flights](../docs/office-sitl.md) cover all five ROS planners. Use the [Jazzy build and checks](../docs/ros2-planners.md) for current office experiments. The table below describes the older standalone experiments.
 
 [Exploration literature and benchmarks](../docs/exploration-papers.md) · [Experimental results](research-results.md)
 

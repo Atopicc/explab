@@ -18,6 +18,7 @@ if ! test -d "$ws/src"; then
  tar -xzf "$archive" --strip-components=1 -C "$dest"
 fi
 python3 scripts/paper_compat.py "$ws/src"
+if [[ ${EXPLAB_SOURCE_ONLY:-0} == 1 ]]; then exit 0; fi
 .deps/bin/micromamba run -p "$PWD/.deps/noetic" bash -ec '
 cd "$1"
 export CPLUS_INCLUDE_PATH="$CONDA_PREFIX/include/eigen3:$CONDA_PREFIX/include"

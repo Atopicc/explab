@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-case "${1:-}" in jazzy|noetic) ;; *) echo "choose jazzy or noetic"; exit 2 ;; esac
+case "${1:-}" in jazzy|ros2plan|noetic) ;; *) echo "choose jazzy, ros2plan or noetic"; exit 2 ;; esac
 mkdir -p .deps runs/framework
 export MAMBA_ROOT_PREFIX="$PWD/.deps/mamba"
 if [[ ! -x .deps/bin/micromamba ]]; then

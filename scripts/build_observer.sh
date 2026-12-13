@@ -27,8 +27,8 @@ ament_export_dependencies(rosidl_default_runtime)
 ament_package()
 CMAKE
 bin/micromamba run -p "$PWD/jazzy" bash -ec '
-export PATH="$PWD/px-tools:$PATH:$PWD/noetic/bin"
-export CC=$PWD/noetic/bin/gcc CXX=$PWD/noetic/bin/g++
-"$PWD/noetic/bin/cmake" -S observer -B observer-build -G Ninja -DCMAKE_INSTALL_PREFIX=$PWD/messages -DPython3_EXECUTABLE=$PWD/jazzy/bin/python -DBUILD_TESTING=OFF
-"$PWD/noetic/bin/cmake" --build observer-build -j3
-"$PWD/noetic/bin/cmake" --install observer-build'
+export PATH="$PWD/px-tools:$PATH:$PWD/ros2plan/bin"
+export CC=$PWD/ros2plan/bin/gcc CXX=$PWD/ros2plan/bin/g++
+"$PWD/ros2plan/bin/cmake" --fresh -S observer -B observer-build -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_INSTALL_PREFIX=$PWD/messages -DPython3_EXECUTABLE=$PWD/jazzy/bin/python -DBUILD_TESTING=OFF
+"$PWD/ros2plan/bin/cmake" --build observer-build -j3
+"$PWD/ros2plan/bin/cmake" --install observer-build'

@@ -15,7 +15,7 @@ import numpy as np
 from explab_framework.metrics import traverse
 from explab_framework.sitl import observe
 
-from .native_sitl import NAMES, DepthBrake, follow
+from .native_sitl import NAMES, DepthBrake, Rescan, follow, wall_guard
 from .office import Office, raster
 from .report import save_csv
 
@@ -23,16 +23,33 @@ from .report import save_csv
 def verify(path, w):
     m = json.loads((path / "summary.json").read_text())
     name = m["agent"]
-    brake = (
-        DepthBrake()
-        if json.loads((path / "manifest.json").read_text()).get("depth_brake")
+    manifest = json.loads((path / "manifest.json").read_text())
+    if name != manifest["agent"]:
+        raise ValueError("agent mismatch")
+    slide = manifest.get("slide", False)
+    guard = manifest.get("wall_guard")
+    rescan = (
+        Rescan(retreat=manifest.get("retreat", False))
+        if manifest.get("rescan")
         else None
     )
+    brake = DepthBrake() if manifest.get("depth_brake") else None
     with (path / "trajectory.csv").open() as stream:
         rows = list(csv.DictReader(stream))
     log = (path / "launch.log").read_text(errors="replace")
-    if "process has died" in log:
-        raise ValueError("planner process died")
+    for source in ("launch.log", "traj.log"):
+        if (path / source).exists():
+            text = (path / source).read_text(errors="replace")
+            if any(
+                msg in text
+                for msg in (
+                    "process has died",
+                    "Aborted (Signal",
+                    "Segmentation fault",
+                    "terminate called after throwing",
+                )
+            ):
+                raise ValueError(f"planner process died in {source}")
     m["ros_error_lines"] = sum("[ERROR]" in line for line in log.splitlines())
     m["max_pose_skew_ms"] = 0.0
     if len(rows) != m["steps"] + 1:
@@ -46,7 +63,12 @@ def verify(path, w):
             if packet[0] != int(row["stamp_ns"]) or packet[0] <= previous:
                 raise ValueError("bad timestamp")
             previous = packet[0]
-            data = np.frombuffer(base64.b64decode(packet[-1], validate=True), "<f4")
+            data = np.frombuffer(
+                base64.b64decode(
+                    packet[7] if len(packet) == 9 else packet[-1], validate=True
+                ),
+                "<f4",
+            )
             expected = 360 * 32 if name in ("TARE", "EPIC") else 160 * 120
             if data.size != expected or not np.any(np.isfinite(data) & (data > 0)):
                 raise ValueError("bad sensor")
@@ -74,6 +96,10 @@ def verify(path, w):
             )
             if brake:
                 expected = brake.apply(obs, expected)
+            if guard and i < m["steps"]:
+                if rescan:
+                    expected = rescan.apply(packet, expected)
+                expected = wall_guard(packet, expected, slide)
             np.testing.assert_allclose(
                 expected, [float(row[k]) for k in ("vx", "vy", "vz", "rate")], atol=1e-7
             )

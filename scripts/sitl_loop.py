@@ -17,11 +17,16 @@ from sitl_observe import prepare
 
 def main(out, scene, steps):
     root, build, port, world = prepare(out, scene)
+    instance = os.environ.get("EXPLAB_INSTANCE", "7")
+    if instance not in ("6", "7", "8", "9"):
+        raise ValueError("invalid SITL slot")
+    os.environ["ROS_DOMAIN_ID"] = str(80 + int(instance))
     import shutil
     from xml.etree import ElementTree as ET
 
     native = sys.argv[4] if len(sys.argv) > 4 else None
-    lidar = native in ("TARE", "EPIC")
+    guard = native in ("FALCON", "FAEP", "FUEL") and "--guard" in sys.argv
+    lidar = native in ("TARE", "EPIC") or guard
     if native:
         os.environ["PX4_GZ_MODEL_POSE"] = "22,29,0.1,0,0,0"
     physics = ET.parse(world)
@@ -80,7 +85,7 @@ def main(out, scene, steps):
 
     def pose(m):
         for p in m.pose:
-            if p.name == "x500_depth_7":
+            if p.name == f"x500_depth_{instance}":
                 a, b = p.position, p.orientation
                 poses.append((stamp(m), [a.x, a.y, a.z], [b.x, b.y, b.z, b.w]))
 
@@ -125,15 +130,23 @@ def main(out, scene, steps):
         server = run(["gz", "sim", "-s", "-r", "--headless-rendering", world], "gz")
         time.sleep(3)
         px = run(
-            [build / "bin/px4", "-i", "7", "-d", build / "etc", "-w", out / "rootfs"],
+            [
+                build / "bin/px4",
+                "-i",
+                instance,
+                "-d",
+                build / "etc",
+                "-w",
+                out / "rootfs",
+            ],
             "px4",
         )
-        gcs = mavutil.mavlink_connection("udpout:127.0.0.1:18577")
+        gcs = mavutil.mavlink_connection(f"udpout:127.0.0.1:{18570 + int(instance)}")
         stack.callback(gcs.close)
 
         def commander(*args):
             subprocess.run(
-                [build / "bin/px4-commander", "--instance", "7", *args],
+                [build / "bin/px4-commander", "--instance", instance, *args],
                 stdout=sys.stderr,
                 timeout=2,
                 check=True,
@@ -264,6 +277,8 @@ def main(out, scene, steps):
                 else:
                     payload = np.frombuffer(img.data, "<f4")
                 extra.append(base64.b64encode(payload).decode())
+                if guard:
+                    extra = [base64.b64encode(img.data).decode(), extra]
             print(
                 json.dumps(
                     [
@@ -285,6 +300,8 @@ def main(out, scene, steps):
             reply = sys.stdin.readline()
             if not reply:
                 raise RuntimeError("planner disconnected before episode completion")
+            if native and reply.strip() == "null":
+                return
             action = np.array(json.loads(reply), float)
             if (
                 action.shape != (4,)

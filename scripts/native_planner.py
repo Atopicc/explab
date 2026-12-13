@@ -1,4 +1,4 @@
-"""Run only the selected upstream planner in an isolated Noetic workspace."""
+"""Run a selected upstream planner in its own ROS domain or legacy ROS master."""
 
 import base64
 import json
@@ -16,7 +16,44 @@ from probe_ros import process
 
 def launch(name, ws, out):
     if name == "TARE":
-        return ["tare_planner", "explore_indoor.launch", "rviz:=false"]
+        # The default 60 cm lattice misses office doors. Keep TARE's
+        # global/local solvers and use finer sampling in the same XY plane.
+        root = ET.Element("launch")
+        node = ET.SubElement(
+            root,
+            "node",
+            pkg="tare_planner",
+            type="tare_planner_node",
+            name="tare_planner_node",
+            ns="sensor_coverage_planner",
+            output="screen",
+        )
+        ET.SubElement(
+            node,
+            "rosparam",
+            command="load",
+            file="$(find tare_planner)/config/indoor.yaml",
+        )
+        ET.SubElement(node, "rosparam").text = json.dumps(
+            {
+                "viewpoint_manager/number_x": 50,
+                "viewpoint_manager/number_y": 50,
+                "viewpoint_manager/resolution_x": 0.4,
+                "viewpoint_manager/resolution_y": 0.4,
+                "kViewPointCollisionMargin": 0.35,
+                "kMinAddPointNumSmall": 8,
+                "kMinAddPointNumBig": 12,
+                "kMinAddFrontierPointNum": 4,
+                "kFrontierClusterMinSize": 4,
+                "kLookAheadDistance": 2.0,
+                "kExtendWayPoint": False,
+                "kSensorRange": 6.0,
+                "kCellCoveredToExploringThr": 3,
+            }
+        )
+        path = out / "planner.launch"
+        ET.ElementTree(root).write(path)
+        return [str(path)]
     path = out / "planner.launch"
     if name == "FALCON":
         from research_ros import launch_falcon
@@ -24,6 +61,14 @@ def launch(name, ws, out):
         tree = ET.parse(launch_falcon(out)[0])
         root = tree.getroot()
         root.remove(root.find("node[@pkg='poscmd_2_odom']"))
+        for mode, budget in (("fast", 0.12), ("default", 0.25), ("slow", 0.4)):
+            ET.SubElement(
+                root,
+                "param",
+                name="/exploration_manager/fsm/replan_duration_" + mode,
+                value=str(budget),
+                type="double",
+            )
         for param in root.findall("param"):
             k = param.get("name")
             if k.startswith("/map_config/map_size/"):
@@ -37,7 +82,7 @@ def launch(name, ws, out):
             root,
             "param",
             name="/uav_model/dynamics_parameters/max_linear_velocity",
-            value="0.65",
+            value="0.4",
         )
     else:
         epic = name == "EPIC"
@@ -54,7 +99,25 @@ def launch(name, ws, out):
             for key, value in [
                 ("box_0/down", [-30.0, -23.0, 0.0]),
                 ("box_0/up", [30.0, 24.0, 3.0]),
-                ("MaxVelMag", 0.7),
+                ("MaxVelMag", 0.55),
+                ("bubble_topo/min_x", 0.4),
+                ("bubble_topo/min_y", 0.4),
+                ("bubble_topo/bubble_min_radius", 0.41),
+                ("bubble_astar/safe_distance", 0.4),
+                ("DilateRadiusSoft", 0.47),
+                ("DilateRadiusHard", 0.4),
+                ("FrontierManager/cell_size", 0.25),
+                ("FrontierManager/cluster_min_size", 0.65),
+                ("FrontierManager/cluster_min_radius", 0.65),
+                ("FrontierManager/cluster_minmum_point_num", 3),
+                ("FrontierManager/good_observation_trust_length", 6.0),
+                ("FrontierManager/update_length", 9.0),
+                ("ViewpointManager/sample_pillar_min_height", 1.1),
+                ("ViewpointManager/sample_pillar_max_height", 1.9),
+                ("ViewpointManager/sample_pillar_min_radius", 0.8),
+                ("ViewpointManager/sample_pillar_max_radius", 2.5),
+                ("lidar_perception/fov_viewpoint_down", -30.0),
+                ("lidar_perception/fov_viewpoint_up", 45.0),
                 ("lidar_perception/lidar_pitch", 0.0),
                 ("lidar_perception/fov_down", -30.0),
                 ("lidar_perception/fov_up", 45.0),
@@ -67,20 +130,32 @@ def launch(name, ws, out):
                 ET.SubElement(
                     root, "rosparam", param="/exploration_node/explab_launch_center"
                 ).text = "[-8.0,6.0,1.5]"
-            if name == "FUEL":
+            if name in ("FUEL", "FAEP"):
                 # Allow for X500 tracking lag at the office doorways.
                 for key in (
                     "sdf_map/obstacles_inflation",
                     "manager/clearance_threshold",
-                    "frontier/min_candidate_clearance",
                 ):
                     ET.SubElement(
                         root,
                         "param",
                         name="/exploration_node/" + key,
-                        value="0.49",
+                        value="0.39" if name == "FAEP" else "0.49",
                         type="double",
                     )
+            # Interior doors yield smaller visible clusters than the garage.
+            for key, value in {
+                "cluster_min": 45,
+                "min_visib_num": 6,
+                "candidate_rmin": 0.8,
+                "candidate_rmax": 2.6,
+                "candidate_rnum": 5,
+                "min_candidate_clearance": 0.49 if name == "FAEP" else 0.3,
+                "candidate_dphi": 0.174532925,
+            }.items():
+                ET.SubElement(
+                    root, "rosparam", param="/exploration_node/frontier/" + key
+                ).text = json.dumps(value)
             params = {
                 "init_x": -8.0,
                 "init_y": 6.0,
@@ -92,7 +167,7 @@ def launch(name, ws, out):
                 "fy": 80.0,
                 "cx": 80.0,
                 "cy": 60.0,
-                "max_vel": 0.4 if name == "FUEL" else 0.65,
+                "max_vel": 0.4,
                 "max_acc": 1.0,
             }
             for axis, lo, hi in zip("xyz", [-30, -23, 0], [30, 24, 3]):
@@ -110,44 +185,67 @@ def launch(name, ws, out):
 
 
 def main(name, out, ws):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    os.environ.update(
-        ROS_MASTER_URI=f"http://127.0.0.1:{port}",
-        ROS_IP="127.0.0.1",
-        ROS_HOSTNAME="127.0.0.1",
-        ROS_HOME=str(out / "ros"),
-        OMP_NUM_THREADS="2",
-        OPENBLAS_NUM_THREADS="1",
-    )
-    import rospy
+    jazzy = os.environ.get("EXPLAB_ROS") == "2"
+    if jazzy:
+        from jazzy_planner import (
+            quaternion_from_matrix,
+            quaternion_matrix,
+            record_nodes,
+            start,
+        )
+    else:
+        from tf.transformations import quaternion_from_matrix, quaternion_matrix
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        os.environ.update(
+            ROS_MASTER_URI=f"http://127.0.0.1:{port}",
+            ROS_IP="127.0.0.1",
+            ROS_HOSTNAME="127.0.0.1",
+            ROS_HOME=str(out / "ros"),
+            OMP_NUM_THREADS="2",
+            OPENBLAS_NUM_THREADS="1",
+        )
+        import rospy
     from geometry_msgs.msg import PointStamped, PoseStamped, TransformStamped
     from nav_msgs.msg import Odometry
     from nav_msgs.msg import Path as Route
     from sensor_msgs.msg import Image, PointCloud2, PointField
-    from tf.transformations import quaternion_from_matrix, quaternion_matrix
 
     tare = name == "TARE"
     falcon = name == "FALCON"
     cloud = name in ("TARE", "EPIC")
     args = launch(name, ws, out)
     with ExitStack() as stack:
-        core = stack.enter_context(
-            process(["roscore", "-p", str(port)], out / "master.log")
-        )
-        for _ in range(120):
-            try:
-                with socket.create_connection(("127.0.0.1", port), timeout=0.1):
-                    break
-            except OSError:
-                time.sleep(0.1)
-        else:
-            raise TimeoutError("master")
-        rospy.init_node("explab_sitl", disable_signals=True)
+        if jazzy:
+            node, children = start(stack, name, ws, out, args[0])
 
-        def pub(topic, kind):
-            return rospy.Publisher(topic, kind, queue_size=2)
+            def pub(topic, kind):
+                return node.create_publisher(kind, topic, 2)
+
+            def connected(pub):
+                return pub.get_subscription_count()
+        else:
+
+            def connected(pub):
+                return pub.get_num_connections()
+
+            core = stack.enter_context(
+                process(["roscore", "-p", str(port)], out / "master.log")
+            )
+            for _ in range(120):
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                        break
+                except OSError:
+                    time.sleep(0.1)
+            else:
+                raise TimeoutError("master")
+            rospy.init_node("explab_sitl", disable_signals=True)
+
+            def pub(topic, kind):
+                return rospy.Publisher(topic, kind, queue_size=2)
 
         odom = pub(
             {
@@ -170,7 +268,10 @@ def main(name, out, ws):
                 pub(t, PointCloud2) for t in ("/terrain_map", "/terrain_map_ext")
             ]
         else:
-            from quadrotor_msgs.msg import PositionCommand
+            if jazzy:
+                from explab_planners.msg import PositionCommand
+            else:
+                from quadrotor_msgs.msg import PositionCommand
 
             goal = pub(
                 "/move_base_simple/goal" if falcon else "/waypoint_generator/waypoints",
@@ -192,38 +293,49 @@ def main(name, out, ws):
             if tare and not received_odom:
                 return  # Ignore pre-odometry startup targets.
             vals = [v.x, v.y, v.z, 0.0 if tare else msg.yaw]
+            if not cloud and os.getenv("EXPLAB_FEEDFORWARD"):
+                vals.extend([msg.velocity.x, msg.velocity.y, msg.velocity.z])
             if np.isfinite(vals).all():
                 latest = (time.monotonic(), vals)
 
-        rospy.Subscriber(
-            "/way_point" if tare else "/planning/pos_cmd",
-            PointStamped if tare else PositionCommand,
-            callback,
-            queue_size=1,
-        )
-        proc = stack.enter_context(
-            process(["roslaunch", "--wait", *args], out / "launch.log")
-        )
+        if jazzy:
+            node.create_subscription(
+                PointStamped if tare else PositionCommand,
+                "/way_point" if tare else "/planning/pos_cmd",
+                callback,
+                1,
+            )
+        else:
+            rospy.Subscriber(
+                "/way_point" if tare else "/planning/pos_cmd",
+                PointStamped if tare else PositionCommand,
+                callback,
+                queue_size=1,
+            )
+            proc = stack.enter_context(
+                process(["roslaunch", "--wait", *args], out / "launch.log")
+            )
+            children = [proc, core]
         for _ in range(250):
-            if scan.get_num_connections() and odom.get_num_connections():
+            if connected(scan) and connected(odom):
                 break
-            if proc.poll() is not None:
+            if any(child.poll() is not None for child in children):
                 raise RuntimeError("launch failed")
             time.sleep(0.1)
         else:
             raise TimeoutError("missing subscribers")
+        if jazzy:
+            record_nodes(out, children)
         print("ready")
         for i, line in enumerate(sys.stdin):
             if i == 0:
                 latest = None  # Discard initialization commands issued before any observation.
-            if (
-                core.poll() != None
-                or proc.poll() != None
-                or not scan.get_num_connections()
+            if any(child.poll() is not None for child in children) or not connected(
+                scan
             ):
                 raise RuntimeError("planner died")
             _ts, _pt, p, q, ned, *payload = json.loads(line)
-            stamp = rospy.Time.now()
+            stamp = node.get_clock().now().to_msg() if jazzy else rospy.Time.now()
             shift = np.array([30.0, 23.0, 0.0])
             if cloud:
                 (_, p, q), nx, ny, x0, dx, y0, dy, encoded = payload
@@ -264,7 +376,7 @@ def main(name, out, ws):
                         height=1,
                         width=len(arr),
                         fields=[
-                            PointField(k, 4 * j, 7, 1)
+                            PointField(name=k, offset=4 * j, datatype=7, count=1)
                             for j, k in enumerate(["x", "y", "z", "intensity"])
                         ],
                         point_step=16,
@@ -303,7 +415,14 @@ def main(name, out, ws):
                         data=depth.tobytes(),
                     )
                 )
-            if not tare and (i == 10 or (falcon and i > 10 and i % 10 == 0)):
+            if not tare and (
+                i == 10
+                or (
+                    (falcon or (jazzy and name in ("FAEP", "FUEL") and i <= 40))
+                    and i > 10
+                    and i % 10 == 0
+                )
+            ):
                 trigger = PoseStamped(header=msg.header)
                 trigger.pose.position.z = 1.0
                 trigger.pose.orientation.w = 1.0
