@@ -1,8 +1,8 @@
 # Exploration methods and benchmarks · 探索方法与基准
 
-This targeted reading list separates published comparisons from implementations. Only the five office planners in the [register](../integrations/README.md) run through the native Jazzy office pipeline. The [framework](framework.md) also has local frontier baselines and a separate ARiADNE experiment.
+This targeted reading list separates published comparisons from implementations. Only the five office planners in the [register](../integrations/README.md) run through the native Jazzy office pipeline. The [framework](framework.md) also has local frontier baselines and [four graph RL training workflows](topology.md).
 
-本清单区分论文对照和实际实现。只有[来源清单](../integrations/README.md)中的五种办公室规划器使用原生 Jazzy 办公室流程。[框架](framework.md)另含本地前沿基线与单独的 ARiADNE 实验。
+本清单区分论文对照和实际实现。只有[来源清单](../integrations/README.md)中的五种办公室规划器使用原生 Jazzy 办公室流程。[框架](framework.md)另含本地前沿基线与[四种图强化学习训练流程](topology.md)。
 
 | Paper or project · 文献或项目 | Main idea | 核心思想 |
 |---|---|---|
@@ -20,6 +20,9 @@ This targeted reading list separates published comparisons from implementations.
 | [GBPlanner and OmniPlanner](https://github.com/ntnu-arl/gbplanner_ros) · [2026 paper](https://arxiv.org/abs/2603.04284) | Combine local graph exploration with global repositioning and robot-specific feasibility. | 局部图探索与全局重定位 |
 | [EPIC](https://arxiv.org/abs/2410.14203) · [code](https://github.com/Robotics-STAR-Lab/EPIC) | Plan exploration in large LiDAR scenes while controlling computational cost. | 控制大场景激光探索的计算开销 |
 | [ARiADNE, ICRA 2023](https://arxiv.org/abs/2301.11575) | Attention over an informative graph selects an adjacent viewpoint using a policy trained with soft actor-critic. Compare path length at matched completeness. | 利用注意力在信息图选择相邻视点 |
+| [Large-scale DRL, RA-L 2024](https://arxiv.org/abs/2403.10833) | Privileged critic during training and graph rarefaction for deployment. Compare the updated critic variant against ARiADNE using matched maps. | 训练时使用特权价值网络，部署时稀疏化图。在相同地图上将新版价值网络变体与 ARiADNE 对照。 |
+| [IR², IROS 2024](https://arxiv.org/abs/2409.04730) | Hierarchical graph under intermittent communication. Record connectivity and individual map completion alongside team distance. | 间歇通信下使用分层图。除队伍路径长度外，还应报告连通性与各机器人建图完成度。 |
+| [MARVEL, ICRA 2025](https://arxiv.org/abs/2502.20217) | Decentralized graph attention with heading and frontier features. Match field of view, team size and yaw constraints. | 融合航向与前沿特征的分布式图注意力。比较时统一视场、队伍规模与偏航约束。 |
 | [HEADER](https://arxiv.org/abs/2510.15679) | Hierarchical attention uses fine local and community-level global graphs with privileged training reward. | 分层注意力结合局部细节和全局社区信息 |
 | [SCOPE, 2026](https://dongyuehuang.net/assets/pdf/Li2026_RAL2026.pdf) | A skeleton graph aims to reduce planning cost. Compare planning latency percentiles alongside overall time and coverage. | 骨架图降低规划成本，须同时比较计算和飞行时间 |
 | [PTplanner, 2026](https://www.mdpi.com/2504-446x/10/3/217) | Incorporates prior information and topology into hierarchical exploration. | 结合先验信息和拓扑的分层探索 |

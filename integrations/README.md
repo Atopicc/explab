@@ -24,3 +24,16 @@ Each link pins the source revision used by the build scripts. Upstream C++ is fe
 Keep license files with downloaded sources. FUEL, FAEP and EPIC report GPL-3.0. TARE's package declares BSD and ships binary OR-Tools dependencies. FALCON's exploration manager lists TODO for its license. Review the embedded solvers, model terms and generated message definitions before distributing builds. No repository-wide license has been selected by the owner.
 
 保留下载源码中的授权文件。FUEL、FAEP 和 EPIC 标注 GPL-3.0，TARE 包标注 BSD 并附带 OR-Tools 二进制依赖。FALCON 的探索管理包许可栏为 TODO。分发构建产物前须核查内嵌求解器、场景条款及生成消息定义。仓库所有者尚未指定项目整体许可证。
+
+## Topological graph learning · 拓扑图学习
+
+| Pinned source · 固定源码 | License file · 许可文件 | Scope · 范围 |
+|---|---|---|
+| [ARiADNE](https://github.com/marmotlab/ARiADNE/tree/ea8bc6adb967dff29438dae3df089f4ec9b42920) | No root license found · 未见根目录许可 | Single-agent informative graph · 单机器人信息图 |
+| [Large-scale DRL](https://github.com/marmotlab/large-scale-DRL-exploration/tree/94c7f375adfecf1a06f22b5a93344a5f7bb76cc1) | No root license found · 未见根目录许可 | Updated ground-truth critic training variant · 更新版真值价值网络训练 |
+| [IR²](https://github.com/marmotlab/IR2-Multi-Robot-RL-Exploration/tree/1ef6d224ae18503f4763c3cec20e05a737f95783) | Apache-2.0, LICENSE.txt | Intermittent connectivity, easy and difficult stages · 间歇通信、简单和困难两阶段 |
+| [MARVEL](https://github.com/marmotlab/MARVEL/tree/318c2a6016d0f2d1dbb0dd08b3f8f8224b361e4c) | MIT, LICENSE | Four agents, constrained view, TRAIN_ALGO=3 · 四机器人、有限视场、训练模式 3 |
+
+[Training guide](../docs/topology.md). Sources and maps stay local. Check data and model permissions separately before redistribution. The launcher imports original network, worker, graph, sensor and reward code. It adapts NumPy indexing and padding, fixes map ordering and selects the IR² curriculum. EXPLAB implements the discrete SAC updates in PyTorch. Synchronous process groups replace Ray scheduling, with JSON logs, bounded episodes, atomic saves and one learner device. New runs start from scratch even where upstream defaults to pretrained weights.
+
+[训练指南](../docs/topology.md)。源码与地图留在本地，再分发前单独核对数据与模型许可。启动器使用原网络、采集器、图、传感器和奖励代码，适配 NumPy 索引和填充、固定地图顺序并选择 IR² 课程阶段。EXPLAB 用 PyTorch 实现离散 SAC 更新，采用同步进程组替代 Ray 调度，使用 JSON 日志、有限回合、原子保存和单设备学习器。即使上游默认加载预训练权重，本流程新任务也从头训练。

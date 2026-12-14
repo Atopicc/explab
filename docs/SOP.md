@@ -100,3 +100,18 @@ The CI check compares pull requests with the base commit and requires an SOP cha
 The release check used a clean CPU checkout and regenerated planner sources from cached, pinned downloads. The entire PX4 and ROS environment has been tested on the prepared host only. For an independent reproduction, retain the setup log and disclose reused caches.
 
 发布检查使用全新 CPU 工作区，并通过缓存的锁定版本重新生成规划器源码。完整 PX4 与 ROS 环境仅在现有主机验证。独立复现时应保存安装日志并说明所复用的缓存。
+
+## 7. Train graph policies · 训练图策略
+
+After section 1, choose the CPU or CUDA path in the [training guide](topology.md). No office installation is needed. Start with the checks below. Use a fresh output path and verify nonzero training updates and a separate evaluation for each method. For a CUDA 13.0 server substitute `cu130` for the setup argument and `cuda` for the final check argument. The guide covers multi-worker jobs, held-out maps, checkpoint recovery and IR² transfer. Existing office settings, PPO weights and ARiADNE playback commands stay unchanged.
+
+完成第 1 节后，按[训练指南](topology.md)选择 CPU 或 CUDA 环境，无需安装办公室仿真。先运行下列检查。使用新输出路径，确认每个方法的训练更新次数大于零，并有独立评估结果。CUDA 13.0 服务器将安装参数换为 `cu130`，检查命令末尾参数换为 `cuda`。多进程作业、留出地图、权重恢复及 IR² 迁移见指南。原办公室配置、PPO 权重及 ARiADNE 回放命令保持不变。
+
+```bash
+scripts/setup_topology.sh cpu
+scripts/check_topology.sh runs/graph-check cpu
+```
+
+For optional small-scene transfer, complete section 2 and use the [GraphSAC command](topology.md) with an EXPLAB single-robot checkpoint. Verify the method, digest and decision count in `summary.json`. The default ARiADNE command continues to use the pinned upstream checkpoint.
+
+若需迁移至小场景，先完成第 2 节，再用单机器人权重执行 [GraphSAC 命令](topology.md)。在 `summary.json` 中核对方法、摘要和决策次数。默认 ARiADNE 命令仍使用固定的上游权重。

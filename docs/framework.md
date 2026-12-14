@@ -18,6 +18,8 @@ The matched comparison uses NearestFrontier, UtilityFrontier, Frontier and NextV
 
 四种策略共享仿真、栅格和时间上限。传感器丢失随机种子应与运动独立，报告所有测试种子。内置 CPU 世界将障碍物膨胀 0.25 米并检查完整中心线段，默认扫描包含 17 × 9 条射线。
 
+[Train and evaluate graph exploration policies · 拓扑图探索策略训练与评估](topology.md) — ARiADNE, Large-scale DRL, IR², MARVEL · CPU / CUDA
+
 ## CUDA and learning · 加速与学习
 
 ```bash

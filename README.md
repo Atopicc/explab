@@ -6,6 +6,8 @@ EXPLAB 在同一个 Willow Garage 办公室中通过 ROS 2 Jazzy、PX4 SITL 和 
 
 [Setup and SOP · 安装与操作规程](docs/SOP.md) · [Architecture · 架构](docs/interfaces.md) · [Planners · 算法来源](integrations/README.md) · [Measurements · 评测](docs/office-missions.md) · [Other experiments · 其他实验](docs/framework.md) · [Papers · 文献](docs/exploration-papers.md) · [Contributing · 贡献规范](CONTRIBUTING.md)
 
+[Train and evaluate graph exploration policies · 拓扑图探索策略训练与评估](docs/topology.md) — ARiADNE, Large-scale DRL, IR², MARVEL · CPU / CUDA
+
 ## First run · 首次运行
 
 Use Ubuntu 24.04 x86-64, Python 3.12 with pip and venv, Git and a working compiler toolchain. Run from the repository root in a path without spaces. Check the [SOP](docs/SOP.md) for system packages and GPU requirements. Use a new output directory for every command that creates a run.

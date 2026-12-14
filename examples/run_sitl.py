@@ -23,7 +23,11 @@ AGENTS = {
 }
 
 
-def controller(name, checkpoint, seed):
+def controller(name, checkpoint, seed, out=None):
+    if name == "GraphSAC":
+        from .sitl_ariadne import Ariadne
+
+        return Ariadne(seed, checkpoint, out)
     if name == "ARiADNE":
         from .sitl_ariadne import Ariadne
 
@@ -46,14 +50,15 @@ def controller(name, checkpoint, seed):
 def run(a):
     w = build(a.world, a.seed)
     evaluator = Evaluator(Sim(w))
-    agent = controller(a.agent, a.checkpoint, a.seed)
     out = a.out.resolve()
     out.mkdir(parents=True)
+    agent = controller(a.agent, a.checkpoint, a.seed, out)
     export(w, out / "room.sdf")
     (out / "manifest.json").write_text(
         json.dumps(
             {
                 **vars(a),
+                **getattr(agent, "provenance", {}),
                 "backend": "PX4 SITL gz_x500_depth",
                 "pose": "Gazebo model ground truth",
                 "velocity": "PX4 odometry",
@@ -169,6 +174,7 @@ def run(a):
         if child.wait() != 0:
             raise RuntimeError("driver failed")
     result = {
+        **getattr(agent, "provenance", {}),
         "decisions": getattr(agent, "decisions", a.steps),
         "agent": a.agent,
         "world": a.world,
@@ -187,12 +193,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--agent",
-        choices=[*NAMES, *AGENTS, "ARiADNE", "GraphGreedy", "GraphPPO"],
+        choices=[*NAMES, *AGENTS, "ARiADNE", "GraphSAC", "GraphGreedy", "GraphPPO"],
         default="Cloud",
     )
-    parser.add_argument(
-        "--checkpoint", type=Path, default=Path("runs/framework/masked-cpu/model.zip")
-    )
+    parser.add_argument("--checkpoint", type=Path)
     parser.add_argument(
         "--world",
         choices=["office", "cafe", "library", "depot", "two_rooms", "empty", "shelves"],
@@ -202,6 +206,10 @@ if __name__ == "__main__":
     parser.add_argument("--steps", type=int, default=60)
     parser.add_argument("--out", type=Path, required=True)
     a = parser.parse_args()
+    if a.agent == "GraphSAC" and a.checkpoint is None:
+        parser.error("GraphSAC requires an ariadne or large --checkpoint")
+    if a.agent == "GraphPPO" and a.checkpoint is None:
+        a.checkpoint = Path("runs/framework/masked-cpu/model.zip")
     if a.steps < 1:
         parser.error("positive steps required")
     if a.agent in NAMES:

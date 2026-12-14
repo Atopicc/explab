@@ -11,15 +11,46 @@ from scipy.ndimage import binary_dilation
 
 
 class Ariadne:
-    def __init__(self, seed):
+    def __init__(self, seed, checkpoint=None, out=None):
         import torch
 
-        root = Path(".deps/research").resolve()
-        checkpoint = root / "ARiADNE-ROS-Planner/src/scripts/model/checkpoint.pth"
-        digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-        if digest != "faf89aa18de06f1d6fc8541463516bc1517c0b3544a61bf0a711f300b937bcc0":
-            raise ValueError("unexpected checkpoint")
-        sys.path.insert(0, str(root / "ariadne-local"))
+        from scripts.topology_sources import SOURCES, stage
+
+        if checkpoint is None:
+            root = Path(".deps/research").resolve()
+            checkpoint = root / "ARiADNE-ROS-Planner/src/scripts/model/checkpoint.pth"
+            digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+            if (
+                digest
+                != "faf89aa18de06f1d6fc8541463516bc1517c0b3544a61bf0a711f300b937bcc0"
+            ):
+                raise ValueError("unexpected checkpoint")
+            source = root / "ariadne-local"
+            weights = torch.load(checkpoint, map_location="cpu", weights_only=True)[
+                "policy_model"
+            ]
+        else:
+            state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            method = state["method"]
+            if (
+                method not in ("ariadne", "large")
+                or state["revision"] != SOURCES[method][1]
+            ):
+                raise ValueError("Expected matching single-agent graph checkpoint")
+            source, _ = stage(method, out)
+            weights = {
+                k.removeprefix("actor."): v
+                for k, v in state["network"].items()
+                if k.startswith("actor.")
+            }
+            self.provenance = {
+                "method": method,
+                "revision": state["revision"],
+                "checkpoint_sha256": hashlib.sha256(
+                    checkpoint.read_bytes()
+                ).hexdigest(),
+            }
+        sys.path.insert(0, str(source))
         from agent import Agent
         from model import PolicyNet
         from parameter import EMBEDDING_DIM, NODE_INPUT_DIM
@@ -28,12 +59,7 @@ class Ariadne:
         torch.manual_seed(seed)
         torch.set_num_threads(1)
         model = PolicyNet(NODE_INPUT_DIM, EMBEDDING_DIM)
-        model.load_state_dict(
-            torch.load(checkpoint, map_location="cpu", weights_only=True)[
-                "policy_model"
-            ],
-            strict=True,
-        )
+        model.load_state_dict(weights, strict=True)
         self.robot = Agent(model.eval())
         self.grid = np.full((401, 301), 127, np.uint8)
         self.info = MapInfo(self.grid.copy(), -40.0, -40.0, 0.4)
