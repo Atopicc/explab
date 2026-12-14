@@ -61,15 +61,26 @@ class Ariadne:
         model = PolicyNet(NODE_INPUT_DIM, EMBEDDING_DIM)
         model.load_state_dict(weights, strict=True)
         self.robot = Agent(model.eval())
+        self.start = np.array([1.0, 2.0])
+        self.center = 100
         self.grid = np.full((401, 301), 127, np.uint8)
         self.info = MapInfo(self.grid.copy(), -40.0, -40.0, 0.4)
         self.node = np.zeros(2)
         self.decisions = 0
         self.grid[96:105, 96:105] = 255
 
+    def set_office_origin(self, start):
+        self.start = np.asarray(start)
+        self.center = 450
+        self.grid = np.full((901, 901), 127, np.uint8)
+        self.grid[446:455, 446:455] = 255
+        self.info = type(self.info)(self.grid.copy(), -180.0, -180.0, 0.4)
+
     def cells(self, xy):
         # 4 policy metres per simulated metre. 0.4 / 4 = 0.1 m per cell.
-        return tuple((100 + np.rint((xy - [1, 2]) * 10).astype(int)).T[::-1])
+        return tuple(
+            (self.center + np.rint((xy - self.start) * 10).astype(int)).T[::-1]
+        )
 
     def __call__(self, obs):
         p = obs.state.pose.position_m
@@ -85,7 +96,7 @@ class Ariadne:
         self.grid[self.cells(hits[abs(hits[:, 2] - 1.5) < 0.35, :2])] = 1
         self.info.map[:] = self.grid
         self.info.map[binary_dilation(self.grid == 1, iterations=4)] = 1
-        delta = self.node / 4 + [1, 2] - p[:2]
+        delta = self.node / 4 + self.start - p[:2]
         if np.linalg.norm(delta) < 0.19:
             self.robot.update_planning_state(self.info, self.node)
             if len(self.robot.neighbor_indices) > 1:
@@ -93,6 +104,6 @@ class Ariadne:
                     self.robot.get_observation()
                 )
                 self.decisions += 1
-                delta = self.node / 4 + [1, 2] - p[:2]
+                delta = self.node / 4 + self.start - p[:2]
         velocity = clip(np.r_[delta, 1.5 - p[2]], 0.48)
         return VelocityCommand(velocity, 1.0)

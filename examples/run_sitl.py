@@ -48,12 +48,27 @@ def controller(name, checkpoint, seed, out=None):
 
 
 def run(a):
-    w = build(a.world, a.seed)
-    evaluator = Evaluator(Sim(w))
+    office = a.world == "office"
+    if office:
+        from .office import START, Office
+        from .office import export as export_office
+        from .office_mission import Coverage
+
+        w = Office()
+        evaluator = Coverage()
+    else:
+        w = build(a.world, a.seed)
+        evaluator = Evaluator(Sim(w))
     out = a.out.resolve()
     out.mkdir(parents=True)
     agent = controller(a.agent, a.checkpoint, a.seed, out)
-    export(w, out / "room.sdf")
+    if office:
+        agent.set_office_origin(START[:2])
+        export_office(w, out)
+        (out / "cutaway").mkdir()
+        export_office(w, out / "cutaway", walls_only=True)
+    else:
+        export(w, out / "room.sdf")
     (out / "manifest.json").write_text(
         json.dumps(
             {
@@ -82,6 +97,7 @@ def run(a):
                 str(out / "sim"),
                 str(out / "room.sdf"),
                 str(a.steps),
+                *(["ARiADNE"] if office else []),
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -95,7 +111,7 @@ def run(a):
                 if not line:
                     raise RuntimeError(f"SITL stopped, see {out}/driver.log")
                 packet = json.loads(line)
-                obs = observe(packet)
+                obs = observe(packet[:7])
                 s = obs.scan
                 p = obs.state.pose.position_m
                 if not i:
@@ -105,7 +121,11 @@ def run(a):
                 if w.blocked(prev if i else p, p):
                     raise RuntimeError(f"clearance violation at {p}")
                 prev = p
-                coverage = evaluator.update(s)
+                coverage = (
+                    evaluator.update(packet) / evaluator.total
+                    if office
+                    else evaluator.update(s)
+                )
                 action = np.zeros(4)
                 if i < a.steps:
                     cmd = agent(obs)
@@ -130,6 +150,11 @@ def run(a):
                     file=child.stdin,
                     flush=True,
                 )
+                if office and i % 25 == 0:
+                    print(
+                        f"tick={i} position={p.round(2)} distance={distance:.2f} coverage={coverage:.4f} decisions={agent.decisions}",
+                        flush=True,
+                    )
                 rows.append(
                     {
                         "tick": i,
@@ -218,7 +243,9 @@ if __name__ == "__main__":
         from .native_sitl import run as native_run
 
         native_run(a.agent, a.out, a.steps)
-    elif a.world == "office":
-        parser.error("office requires a native ROS planner")
+    elif a.world == "office" and a.agent not in ("ARiADNE", "GraphSAC"):
+        parser.error(
+            "office requires a native ROS planner or single-robot graph policy"
+        )
     else:
         run(a)

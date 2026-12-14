@@ -115,3 +115,19 @@ scripts/check_topology.sh runs/graph-check cpu
 For optional small-scene transfer, complete section 2 and use the [GraphSAC command](topology.md) with an EXPLAB single-robot checkpoint. Verify the method, digest and decision count in `summary.json`. The default ARiADNE command continues to use the pinned upstream checkpoint.
 
 若需迁移至小场景，先完成第 2 节，再用单机器人权重执行 [GraphSAC 命令](topology.md)。在 `summary.json` 中核对方法、摘要和决策次数。默认 ARiADNE 命令仍使用固定的上游权重。
+
+### Live ARiADNE · 实时观看 ARiADNE
+
+After desktop setup, run the pretrained policy in the 60 × 47 m Willow Garage office on X11. The overhead camera follows the X500. The GUI uses the existing ground plane and an inward-facing ceiling with unchanged collision boxes. The step budget is a time limit. Use Ctrl+C in the launch terminal to stop early. Omit `EXPLAB_GUI=1` for headless use.
+
+完成桌面安装后，在 X11 环境的 60 × 47 米 Willow Garage 办公室运行预训练策略。俯视相机跟随 X500。界面沿用地面平面，天花板仅朝室内显示，碰撞盒不变。步数用于限制运行时长。可在启动终端按 Ctrl+C 提前停止。省略 `EXPLAB_GUI=1` 可无窗口运行。
+
+```bash
+scripts/setup.sh rl
+scripts/build_research.sh ARiADNE
+EXPLAB_GUI=1 .rl/bin/python -m examples.run_sitl --agent ARiADNE --world office --steps 4500 --out runs/ariadne-live
+```
+
+Use `--world two_rooms` for a small test. Office mode projects depth at 1.5 m into a 901 × 901 local grid referenced to (22, 29) m. The actor gets sampled depth within 3 m. Coverage measures visible reachable floor area using the separate office evaluator up to 8 m. This is an experimental fixed-height transfer of a 2D policy. A flight can stop on clearance violation or the upstream 360-node padding limit.
+
+小场景测试使用 `--world two_rooms`。办公室模式将 1.5 米高度的深度数据投影到以 (22, 29) 米为参考点的 901 × 901 局部栅格。策略使用 3 米内的采样深度，办公室评测器独立统计 8 米内可见的可达地面面积。此功能是二维策略的实验性定高迁移。飞行可能因安全间距不足或上游 360 节点填充限制而结束。

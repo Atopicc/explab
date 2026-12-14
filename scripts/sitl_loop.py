@@ -32,8 +32,24 @@ def main(out, scene, steps):
     physics = ET.parse(world)
     physics.find("world/physics/real_time_factor").text = "1"
     physics.find("world/physics/real_time_update_rate").text = "250"
-    gui = native and os.getenv("EXPLAB_GUI")
-    if gui:
+    gui = os.getenv("EXPLAB_GUI") == "1"
+    if gui and not native:
+        # Small scenes end with the floor and ceiling boxes. Keep collisions
+        # and show the ceiling only from inside the room.
+        floor, ceiling = physics.findall(".//model[@name='room']/link")[-2:]
+        floor.remove(floor.find("visual"))
+        top = ceiling.find("visual")
+        box = top.find("geometry/box")
+        width, length, height = box.findtext("size").split()
+        top.remove(top.find("geometry"))
+        ET.SubElement(top, "pose").text = f"0 0 {-float(height) / 2} 3.14159265 0 0"
+        ET.SubElement(top, "cast_shadows").text = "false"
+        top.append(
+            ET.fromstring(
+                f"<geometry><plane><normal>0 0 1</normal><size>{width} {length}</size></plane></geometry>"
+            )
+        )
+    if gui and native:
         visual = physics.find(".//model[@name='room']/link/visual")
         visual.find("geometry/mesh/uri").text = (
             (out.parent / "cutaway/office.stl").resolve().as_uri()
@@ -151,12 +167,26 @@ def main(out, scene, steps):
         if gui:
             cfg = out / "live.config"
             template = (root / "jazzy/share/gz/gz-sim8/gui/gui.config").read_text()
+            initial = "19 29 9 0 1.19 0" if native else "-0.4 2 7.5 0 1.34 0"
+            offset = "-3 0 8" if native else "-1.4 0 6"
+            follow = "x: -3 y: 0 z: 9" if native else "x: -1.4 y: 0 z: 6"
+            if native == "ARiADNE":
+                initial = "19 29 16 0 1.37 0"
+                offset = "-2 0 12"
+                follow = "x: -2 y: 0 z: 12"
+            free_look = ""
+            if native == "ARiADNE" or not native:
+                free_look = (
+                    "gz topic -t /gui/track -m gz.msgs.CameraTrack -p '"
+                    f'track_mode: FOLLOW_FREE_LOOK follow_target {{ name: "x500_depth_{instance}" }} '
+                    f"follow_offset {{ {follow} }} follow_pgain: 0.3'"
+                )
             cfg.write_text(
                 template.split('<plugin filename="Shapes"')[0]
-                .replace("-6 0 6 0 0.5 0", "19 29 9 0 1.19 0")
+                .replace("-6 0 6 0 0.5 0", initial)
                 .replace(
                     'name="Camera Tracking">',
-                    'name="Camera Tracking"><follow_offset>-3 0 8</follow_offset>',
+                    f'name="Camera Tracking"><follow_offset>{offset}</follow_offset>',
                 )
                 .replace('show_again="true"', 'show_again="false"')
             )
@@ -167,7 +197,8 @@ def main(out, scene, steps):
                     "-c",
                     f"""sleep 12
 gz service -s /gui/follow --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean --timeout 4000 --req 'data: "x500_depth_{instance}"'
-gz service -s /gui/follow/offset --reqtype gz.msgs.Vector3d --reptype gz.msgs.Boolean --timeout 4000 --req 'x: -3 y: 0 z: 9'""",
+gz service -s /gui/follow/offset --reqtype gz.msgs.Vector3d --reptype gz.msgs.Boolean --timeout 4000 --req '{follow}'
+{free_look}""",
                 ],
                 "follow",
             )
